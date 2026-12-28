@@ -1,0 +1,21 @@
+{
+  "name": "preop-inspector",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "cmd /c run.cmd",
+    "test": "call \"%LOCALAPPDATA%\\PreopInspector\\.venv\\Scripts\\python.exe\" -m unittest discover -s tests -p test_*.py -v",
+    "test:mobile": "node --test tests/*.test.mjs",
+    "format:python": "call \"%LOCALAPPDATA%\\PreopInspector\\.venv\\Scripts\\python.exe\" -m black app.py inspection.py inference_runtime.py scripts tests",
+    "format:python:check": "call \"%LOCALAPPDATA%\\PreopInspector\\.venv\\Scripts\\python.exe\" -m black --check app.py inspection.py inference_runtime.py scripts tests",
+    "format:web": "prettier --write \"public/**/*.{js,css,html}\" \"tests/**/*.{js,mjs}\" checklists.json",
+    "format:web:check": "prettier --check \"public/**/*.{js,css,html}\" \"tests/**/*.{js,mjs}\" checklists.json"
+  },
+  "devDependencies": {
+    "prettier": "3.6.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

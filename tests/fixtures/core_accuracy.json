@@ -1,0 +1,112 @@
+{
+  "version": "core-accuracy-2026-10-13-v1",
+  "description": "Curated deterministic regression cases. These are not field accuracy measurements.",
+  "cases": [
+    { "text": "Tire is not cracked", "status": "ok", "category": "negation" },
+    { "text": "No cuts or punctures", "status": "ok", "category": "negation" },
+    { "text": "No damage or leaks", "status": "ok", "category": "negation" },
+    { "text": "No visible cracks or damage", "status": "ok", "category": "negation" },
+    { "text": "No signs of wear", "status": "ok", "category": "negation" },
+    { "text": "No corrosion or rust", "status": "ok", "category": "negation" },
+    { "text": "Oil is not low", "status": "draft", "category": "negation" },
+    { "text": "Tires not checked", "status": "unknown", "category": "unknown" },
+    { "text": "Cannot determine oil level", "status": "unknown", "category": "unknown" },
+    { "text": "Maybe the coolant is low", "status": "unknown", "category": "unknown" },
+    { "text": "Unable to inspect the brakes", "status": "unknown", "category": "unknown" },
+    { "text": "Cannot steer", "status": "sr", "severity": "critical", "category": "critical" },
+    { "text": "Can't steer", "status": "sr", "severity": "critical", "category": "critical" },
+    { "text": "Brakes don't work", "status": "sr", "severity": "critical", "category": "critical" },
+    { "text": "Could not stop", "status": "sr", "severity": "critical", "category": "critical" },
+    { "text": "Unable to brake", "status": "sr", "severity": "critical", "category": "critical" },
+    {
+      "text": "Minor scratch but brake failure",
+      "status": "sr",
+      "severity": "critical",
+      "category": "critical"
+    },
+    {
+      "text": "Fire risk near the fuel line",
+      "status": "sr",
+      "severity": "critical",
+      "category": "critical"
+    },
+    { "text": "Unsafe to operate", "status": "sr", "severity": "critical", "category": "critical" },
+    {
+      "text": "Headlight high and low beam work normally",
+      "status": "ok",
+      "category": "light-mode"
+    },
+    { "text": "Headlight low beam working", "status": "ok", "category": "light-mode" },
+    {
+      "text": "Brake light is not working",
+      "status": "sr",
+      "severity": "moderate",
+      "category": "fault"
+    },
+    { "text": "Engine oil at the full mark", "status": "ok", "category": "positive" },
+    { "text": "Coolant within normal limits", "status": "ok", "category": "positive" },
+    { "text": "Hydraulic fluid within spec", "status": "ok", "category": "positive" },
+    { "text": "Everything checked and clear", "status": "ok", "category": "positive" },
+    { "text": "The tire appears fine", "status": "ok", "category": "positive" },
+    { "text": "Oil small drip", "status": "sr", "severity": "minor", "category": "severity" },
+    {
+      "text": "Hydraulic line slight seep",
+      "status": "sr",
+      "severity": "minor",
+      "category": "severity"
+    },
+    { "text": "Tire cracked", "status": "sr", "severity": "moderate", "category": "severity" },
+    {
+      "text": "Heavy leak from hydraulic hose",
+      "status": "sr",
+      "severity": "major",
+      "category": "severity"
+    },
+    { "text": "Guard broken", "status": "sr", "severity": "major", "category": "severity" },
+    { "text": "Oil out of range", "status": "sr", "severity": "moderate", "category": "fault" },
+    {
+      "text": "Engine does not look normal",
+      "status": "sr",
+      "severity": "moderate",
+      "category": "negation"
+    },
+    { "text": "Brakes checked", "status": "draft", "category": "vague" },
+    { "text": "The thing is there", "status": "draft", "category": "vague" },
+    {
+      "text": "Hydraulic fluid reservoir is full",
+      "machineId": "cat-966m",
+      "items": ["hydraulic-oil"],
+      "category": "routing"
+    },
+    {
+      "text": "Dipstick reading is good",
+      "machineId": "cat-966m",
+      "items": ["engine-oil"],
+      "category": "routing"
+    },
+    {
+      "text": "Front left tire bald on inside edge",
+      "machineId": "cat-966m",
+      "items": ["tires"],
+      "category": "routing"
+    },
+    {
+      "text": "Left front tire cut. Brake pedal feels spongy.",
+      "machineId": "car-demo",
+      "items": ["car-front-tires", "car-brakes"],
+      "category": "routing"
+    },
+    {
+      "text": "Coolant reservoir is full",
+      "machineId": "car-demo",
+      "items": ["car-coolant"],
+      "category": "routing"
+    },
+    {
+      "text": "Front tire is good. Rear tire is bald.",
+      "machineId": "motorcycle-demo",
+      "items": ["bike-front-tire", "bike-rear-tire"],
+      "category": "routing"
+    }
+  ]
+}

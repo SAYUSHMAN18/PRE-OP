@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#1F2A33" />
+    <title>Preop — Mobile inspection</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/walkthrough.css" />
+    <script src="/jsQR.js" defer></script>
+    <script src="/qrcode.js" defer></script>
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="/">p<span class="brand-dot"></span>reop</a
+        ><span id="connection" class="connection">Connecting…</span>
+      </header>
+      <div id="error" class="error hidden" role="alert"></div>
+      <section id="landing" class="landing hidden">
+        <div class="eyebrow">FULL MACHINE INSPECTION</div>
+        <h1>Your vehicle.<br />Your voice.<br />Your inspection.</h1>
+        <p>
+          Scan or choose the vehicle. Follow its checklist, watch your words appear as you speak,
+          and photograph what you find.
+        </p>
+        <button id="scanQR" class="button primary large">Scan machine QR</button>
+        <button id="scanQRFile" class="button secondary">Read QR from a photo</button>
+        <input id="qrFile" type="file" accept="image/*" class="sr-only" />
+        <div class="divider">OR CHOOSE YOUR MACHINE</div>
+        <div id="machineCards" class="machine-cards"></div>
+        <details class="qr-tools">
+          <summary>Machine QR labels</summary>
+          <p>
+            Print a label or let the operator scan it with their phone camera. The label opens that
+            machine directly.
+          </p>
+          <label for="portalAddress">Portal address accessible to the phone</label
+          ><input id="portalAddress" type="url" placeholder="https://your-portal.example" /><button
+            id="makeQR"
+            class="button secondary"
+          >
+            Generate labels
+          </button>
+          <div id="qrLabels"></div>
+        </details>
+        <p class="muted small">
+          Voice transcription runs in the Python backend. Your inspection drafts stay on this phone
+          if the connection drops.
+        </p>
+      </section>
+      <main id="inspection" class="hidden">
+        <div class="machine-bar">
+          <div>
+            <span class="eyebrow">INSPECTING</span>
+            <h1 id="machineName"></h1>
+            <span id="assetName" class="muted small"></span>
+          </div>
+          <button id="homeButton" class="icon-button" aria-label="Switch machine">↗</button>
+        </div>
+        <section
+          id="machineHero"
+          class="machine-hero hidden"
+          aria-label="Machine inspection profile"
+        >
+          <div class="machine-hero-heading">
+            <span id="machineMark" class="machine-mark"></span>
+            <div>
+              <span id="machinePortalEyebrow" class="eyebrow"></span>
+              <h2 id="machinePortalTitle"></h2>
+            </div>
+          </div>
+          <div id="machineFacts" class="machine-facts"></div>
+          <div class="machine-route-heading">
+            <strong>Machine-specific coverage</strong>
+            <span>One recording · no forced checklist order</span>
+          </div>
+          <div id="machineRoute" class="machine-route"></div>
+        </section>
+        <div class="progress-heading">
+          <span id="progressText"></span
+          ><button id="overviewButton" class="text-button">Checklist overview</button>
+        </div>
+        <progress id="progressBar" value="0" max="8"></progress>
+        <nav id="phaseNav" class="phase-nav" aria-label="Inspection sections"></nav>
+        <div id="checklistUpdate" class="notice hidden">
+          This checklist was updated. Your earlier draft is archived.
+          <button id="exportPrevious" class="text-button">Export earlier draft</button>
+        </div>
+        <div class="item-heading">
+          <div>
+            <span id="itemCount" class="eyebrow"></span>
+            <h2 id="itemTitle"></h2>
+          </div>
+          <span id="criticalBadge" class="badge">Safety item</span>
+        </div>
+        <div id="functionalNotice" class="notice hidden">
+          Follow the approved procedure or owner’s manual and record the check you performed. A
+          photo cannot prove a functional test was performed.
+        </div>
+        <section class="prompt-card">
+          <p id="prompt"></p>
+          <div class="prompt-actions">
+            <button id="readAloud" class="text-button">◖ Hear this check</button
+            ><label class="small auto-read"
+              ><input id="autoRead" type="checkbox" />Read next aloud</label
+            >
+          </div>
+          <details class="source-details">
+            <summary>What to check · source form</summary>
+            <ul id="components"></ul>
+            <p id="sourceReference" class="small muted"></p>
+          </details>
+        </section>
+        <section class="capture-card">
+          <div class="section-title">
+            <span class="number-tag">1</span>
+            <h3>Record this check</h3>
+            <span id="recordTime" class="timer hidden">00:00</span>
+          </div>
+          <p class="muted small">
+            Starts audio and the camera. Speak clearly, one check at a time; say locations, numbers
+            and “no / not” distinctly. Live words are provisional—the final transcript uses the
+            larger local model. Review it against the recording.
+          </p>
+          <div class="voice-camera-row">
+            <button id="record" class="button record-button">
+              <span class="mic-dot" aria-hidden="true"></span
+              ><span id="recordLabel">Record this check</span></button
+            ><button
+              id="inlineCamera"
+              class="button secondary"
+              aria-label="Take an extra photo while dictating"
+            >
+              Add photo
+            </button>
+          </div>
+          <div class="line-camera">
+            <video
+              id="lineVideo"
+              class="hidden"
+              autoplay
+              muted
+              playsinline
+              aria-label="Live view of the current inspection item"
+            ></video>
+            <div>
+              <span id="lineCameraStatus" class="muted small" role="status"
+                >Camera frames will be saved to this checklist item while recording.</span
+              ><button id="lineCameraStop" class="text-button hidden">Stop camera</button>
+            </div>
+          </div>
+          <div class="dictation-state">
+            <span id="liveBadge" class="live-badge">READY</span>
+            <div id="speechStatus" class="muted small" role="status">
+              Your words appear here while you speak.
+            </div>
+          </div>
+          <progress
+            id="micLevel"
+            class="mic-level hidden"
+            max="1"
+            value="0"
+            aria-label="Microphone input level"
+          ></progress>
+          <label class="sr-only" for="description">Your observation</label
+          ><textarea
+            id="description"
+            maxlength="4000"
+            rows="4"
+            placeholder="Describe this check and its location, or type your observation…"
+          ></textarea>
+          <p id="transcriptHint" class="transcript-hint">
+            Draft saves as you speak. Edit it after recording; check locations and “no / not”.
+          </p>
+          <details id="audioEvidence" class="hidden">
+            <summary>Listen to and manage recordings</summary>
+            <p class="muted small">
+              Edit or delete each recording below. Deleting audio keeps any transcript already
+              copied into the observation.
+            </p>
+            <div class="audio-meta">
+              <span id="audioMeta" class="muted small"></span>
+            </div>
+            <div id="audioTranscriptReview"></div>
+            <button id="reviewAudio" class="text-button">
+              I reviewed and entered the pending recordings
+            </button>
+          </details>
+          <details class="transcript-details">
+            <summary>Use an existing recording</summary>
+            <button id="uploadAudio" class="text-button">Attach an audio recording</button
+            ><input
+              id="audioInput"
+              type="file"
+              accept=".wav,.webm,.ogg,.mp3,.m4a,.mp4"
+              class="sr-only"
+            />
+          </details>
+          <div id="fluidFields" class="fluid-fields hidden">
+            <div>
+              <label for="fluidLevel">Level / reading (optional)</label
+              ><input id="fluidLevel" maxlength="80" placeholder="e.g. within marked range" />
+            </div>
+            <div>
+              <label for="fluidAdded">Quantity added</label
+              ><input
+                id="fluidAdded"
+                type="number"
+                min="0"
+                max="10000"
+                step="0.01"
+                placeholder="0"
+              />
+            </div>
+            <div>
+              <label for="fluidUnit">Unit</label
+              ><select id="fluidUnit">
+                <option value="gal">Gal</option>
+                <option value="qt">Qts</option>
+              </select>
+            </div>
+          </div>
+          <label for="fieldOutcome">Check result</label
+          ><select id="fieldOutcome">
+            <option value="observed">Observation recorded</option>
+            <option value="fault">Problem / service required</option>
+            <option value="unknown">Not checked / uncertain</option>
+            <option value="recorded">Administrative value</option>
+          </select>
+          <div id="faultFields" class="fault-fields hidden">
+            <label for="faultSeverity">Fault severity</label
+            ><select id="faultSeverity">
+              <option value="minor">Minor</option>
+              <option value="moderate">Moderate</option>
+              <option value="major">Major</option>
+              <option value="critical">Critical</option></select
+            ><label for="faultLocation">Fault location</label
+            ><input
+              id="faultLocation"
+              maxlength="200"
+              placeholder="e.g. left front tire sidewall"
+            />
+          </div>
+          <label class="issue-toggle"
+            ><input id="operatorIssue" type="checkbox" /><span
+              >I found an issue with this item</span
+            ></label
+          >
+        </section>
+        <section id="photoCard" class="capture-card">
+          <div class="section-title">
+            <span class="number-tag">2</span>
+            <h3 id="photoTitle">Photograph the same area</h3>
+            <span id="photoCount" class="muted small">0 photos</span>
+          </div>
+          <span id="photoRequirement" class="photo-requirement"></span>
+          <p id="photoHint" class="muted small"></p>
+          <div id="photoGallery" class="photo-gallery"></div>
+          <div class="camera-actions">
+            <button id="takePhoto" class="button primary">Open camera</button
+            ><button id="choosePhoto" class="button secondary">Phone camera / files</button>
+          </div>
+          <input
+            id="photoInput"
+            type="file"
+            accept="image/*"
+            capture="environment"
+            class="sr-only"
+          />
+          <div id="photoWarning" class="notice hidden" role="status"></div>
+          <p class="muted small">
+            Add as many useful views as you need. Dictation continues while the in-app camera is
+            open.
+          </p>
+        </section>
+        <section id="reviewCard" class="capture-card review-card">
+          <div class="section-title">
+            <span class="number-tag">3</span>
+            <h3>AI evidence review</h3>
+          </div>
+          <p class="muted small">
+            When requested, AI compares your reviewed statement, the photos, and this exact
+            checklist row from its source checklist. Audio stays local; the edited text and attached
+            photos are sent to the configured Gemini service. AI can suggest a conflict or a match,
+            but it cannot prove the check or mark it passed.
+          </p>
+          <p id="compareHint" class="muted small"></p>
+          <button id="verify" class="button primary full" disabled>Compare photo with AI</button>
+          <div id="visionLoading" class="vision-loading hidden" role="status" aria-live="polite">
+            <span class="vision-spinner" aria-hidden="true"></span>
+            <div>
+              <strong id="visionLoadingText">Interpreting photo…</strong>
+              <p id="visionElapsed" class="muted small">This can take a few moments.</p>
+            </div>
+          </div>
+          <p id="visionFailure" class="notice hidden" role="alert"></p>
+          <button id="skipAI" class="text-button hidden" type="button">
+            Continue with manual review
+          </button>
+          <div id="result" class="result hidden" aria-live="polite"></div>
+          <p id="safetyIssueNotice" class="notice hidden">
+            This is a safety item. Discuss the reported deficiency with Site Management before
+            operation, as required by the source form.
+          </p>
+          <p id="confirmHint" class="muted small"></p>
+        </section>
+        <div class="save-status">
+          <span class="saved-dot"></span><span id="saveStatus">Draft on this phone</span>
+        </div>
+        <footer class="inspection-footer">
+          <button id="exportDraft" class="text-button">Export draft</button
+          ><button id="reportButton" class="text-button">View report</button
+          ><button id="newInspection" class="text-button">New inspection</button>
+          <button id="deleteInspection" class="text-button">
+            Delete inspection &amp; start fresh
+          </button>
+        </footer>
+        <details class="advanced-walkthrough">
+          <summary id="walkthroughSummary">Optional: dictate across several checks at once</summary>
+          <section id="walkthrough" class="walkthrough capture-card"></section>
+        </details>
+        <div class="bottom-actions">
+          <p id="actionHint" role="status"></p>
+          <button id="previous" class="button secondary" aria-label="Previous checklist item">
+            ←</button
+          ><button id="saveNext" class="button primary" disabled>Review transcript</button
+          ><button
+            id="skipNext"
+            class="button secondary"
+            aria-label="Skip this check without saving"
+          >
+            Skip</button
+          ><button id="quickRecord" class="button primary hidden">Stop recording</button
+          ><button id="quickPhoto" class="button secondary hidden">Take photo</button>
+        </div>
+      </main>
+      <section id="report" class="report hidden"></section>
+    </div>
+    <dialog id="cameraDialog" class="camera-dialog">
+      <div class="camera-header">
+        <h2>Machine camera</h2>
+        <button id="closeCamera" class="button secondary">Close</button>
+      </div>
+      <p id="cameraTarget"></p>
+      <video id="cameraVideo" autoplay muted playsinline></video>
+      <div id="cameraDictation" class="camera-dictation hidden">
+        <span>LIVE DICTATION</span>
+        <p id="cameraTranscript">Listening…</p>
+        <button id="cameraStopVoice" class="button secondary">Stop dictation</button>
+      </div>
+      <p id="cameraStatus" role="status"></p>
+      <button id="snapPhoto" class="button primary full">Take photo</button>
+    </dialog>
+    <dialog id="overviewDialog" class="overview-dialog">
+      <div class="camera-header">
+        <h2>Checklist overview</h2>
+        <button id="closeOverview" class="button secondary">Close</button>
+      </div>
+      <nav id="checklist" aria-label="Inspection checklist"></nav>
+    </dialog>
+  </body>
+</html>
