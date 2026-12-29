@@ -105,27 +105,30 @@ export function applyObservation(session, observation, batchId) {
   return true;
 }
 
+function confirmationDisposition(item, entry) {
+  if (
+    !entry?.claim?.trim() ||
+    entry.confirmed ||
+    entry.mappingRequiresReview ||
+    entry.outcome === 'unknown' ||
+    combineEvidenceAssessment(item, entry).conflict ||
+    (entry.audioClips || []).some(clipNeedsReview) ||
+    (item.photoRequired === true && !photosFor(entry).length)
+  )
+    return null;
+  const disposition =
+    entry.reportedIssue || entry.outcome === 'fault' ? 'sr' : entry.evidenceDisposition;
+  return ['ok', 'sr', 'recorded'].includes(disposition) ? disposition : null;
+}
+
 export function confirmReviewedEntries(machine, session) {
   const result = { confirmed: 0, ok: 0, sr: 0, recorded: 0, skipped: 0 };
   const now = new Date().toISOString();
   for (const item of machine.items || []) {
     const entry = session.entries?.[item.id];
-    if (!entry?.claim?.trim() || entry.mappingRequiresReview || entry.outcome === 'unknown') {
-      if (entry?.claim?.trim()) result.skipped += 1;
-      continue;
-    }
-    if (
-      combineEvidenceAssessment(item, entry).conflict ||
-      (entry.audioClips || []).some(clipNeedsReview) ||
-      (item.photoRequired === true && !photosFor(entry).length)
-    ) {
-      result.skipped += 1;
-      continue;
-    }
-    const disposition =
-      entry.reportedIssue || entry.outcome === 'fault' ? 'sr' : entry.evidenceDisposition;
-    if (!['ok', 'sr', 'recorded'].includes(disposition)) {
-      result.skipped += 1;
+    const disposition = confirmationDisposition(item, entry);
+    if (!disposition) {
+      if (entry?.claim?.trim() && !entry.confirmed) result.skipped += 1;
       continue;
     }
     entry.confirmed = true;
@@ -803,15 +806,9 @@ export class Walkthrough {
             ? 'Run AI review again'
             : profile.reviewLabel;
       this.el('walkReport').disabled = active;
-      const confirmable = Object.values(this.o.context().session.entries || {}).filter(
-        (entry) =>
-          entry.claim?.trim() &&
-          !entry.confirmed &&
-          !entry.mappingRequiresReview &&
-          entry.outcome !== 'unknown' &&
-          ['ok', 'sr', 'recorded'].includes(
-            entry.reportedIssue || entry.outcome === 'fault' ? 'sr' : entry.evidenceDisposition,
-          ),
+      const { machine, session } = this.o.context();
+      const confirmable = machine.items.filter((item) =>
+        confirmationDisposition(item, session.entries?.[item.id]),
       ).length;
       this.el('walkConfirmMapped').disabled =
         active || !this.state().reviewSummary || this.state().speechNeedsReview || !confirmable;
@@ -1793,6 +1790,7 @@ export class Walkthrough {
         if (
           frame.analysisNarration !== narration ||
           frame.analysisMachine !== machine.id ||
+          frame.analysis?.validationWarning ||
           !frame.analysis?.quality
         )
           delete frame.analysis;
@@ -1879,8 +1877,7 @@ export class Walkthrough {
           entry.visualFinding = finding;
           if (!entry.claim?.trim())
             entry.claim = `AI-suspected visible concern (unconfirmed): ${finding}`.slice(0, 4000);
-          if (decision.disposition === 'sr')
-            entry.faultLocation ||= concerns[0].location || item.title;
+          if (decision.status === 'sr') entry.faultLocation ||= concerns[0].location || item.title;
           else if (decision.conflict)
             entry.conflictNote =
               'Speech and visual evidence disagree — confirm the actual condition.';
@@ -1892,7 +1889,7 @@ export class Walkthrough {
           ];
           if (visible.length)
             entry.claim = `Photo evidence (draft): ${visible.join('; ')}`.slice(0, 4000);
-        } else if (decision.disposition !== 'sr') {
+        } else if (decision.status !== 'sr') {
           entry.visualFinding = [
             ...new Set(
               related.map((frame) => frame.analysis.visualObservation?.trim()).filter(Boolean),
@@ -1904,26 +1901,34 @@ export class Walkthrough {
       this.pipelineStage('checklist');
       const counts = bikeReviewCounts(frames);
       const unmappedStatements = observations.filter((row) => !row.applied).length;
+      const evidenceConflicts = Object.values(session.entries).filter(
+        (entry) => entry.evidenceConflict,
+      ).length;
+      const comparisonWarnings = frames.filter((frame) => frame.analysis?.validationWarning);
       w.reviewSummary = {
         status:
-          imageErrors.length || pendingVideoUploads.length
+          imageErrors.length || comparisonWarnings.length || pendingVideoUploads.length
             ? 'incomplete'
             : !counts.assigned
               ? 'needs_evidence'
-              : speechNeedsReview || unmappedStatements
+              : speechNeedsReview || unmappedStatements || evidenceConflicts
                 ? 'needs_review'
                 : 'complete',
         message: imageErrors.length
           ? 'Some images could not be processed. Retry the remaining images.'
-          : pendingVideoUploads.length
-            ? `Available microphone audio and images were analyzed. ${pendingVideoUploads.length} video segment(s) still need upload; retry them to complete the review.`
-            : !counts.assigned
-              ? `No usable views of this ${this.vehicleNoun()} were matched. Show its components clearly; dark or unrelated scenes cannot verify them.`
-              : speechNeedsReview
-                ? 'Images processed. Confirm uncertain speech before checklist fields are filled.'
-                : unmappedStatements
-                  ? 'Evidence processed. Assign or dismiss the remaining spoken statements.'
-                  : 'Captured evidence processed. Unseen components remain unknown.',
+          : comparisonWarnings.length
+            ? 'Some speech and photo comparisons could not finish. Retry the review.'
+            : pendingVideoUploads.length
+              ? `Available microphone audio and images were analyzed. ${pendingVideoUploads.length} video segment(s) still need upload; retry them to complete the review.`
+              : !counts.assigned
+                ? `No usable views of this ${this.vehicleNoun()} were matched. Show its components clearly; dark or unrelated scenes cannot verify them.`
+                : speechNeedsReview
+                  ? 'Images processed. Confirm uncertain speech before checklist fields are filled.'
+                  : unmappedStatements
+                    ? 'Evidence processed. Assign or dismiss the remaining spoken statements.'
+                    : evidenceConflicts
+                      ? 'Speech and photos disagree. Open the flagged checks to review the evidence.'
+                      : 'Captured evidence processed. Unseen components remain unknown.',
         error: imageErrors.join(' '),
         framesReviewed: counts.reviewed,
         totalFrames: counts.total,
@@ -1931,6 +1936,8 @@ export class Walkthrough {
         concerns: counts.concerns,
         mappedStatements: observations.filter((row) => row.applied).length,
         unmappedStatements,
+        evidenceConflicts,
+        comparisonWarnings: comparisonWarnings.length,
         okCandidates: Object.values(session.entries).filter(
           (entry) => entry.evidenceDisposition === 'ok' && !entry.reportedIssue,
         ).length,

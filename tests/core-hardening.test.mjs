@@ -109,6 +109,8 @@ test('Negated lists and low beam do not create false visual or speech faults', (
   for (const claim of [
     'No cuts or punctures',
     'No damage and leaks',
+    'No tread separation or exposed tire cords',
+    'No sidewall bulges',
     'Headlight low beam working',
   ]) {
     const assessment = combineEvidenceAssessment({ type: 'visual' }, { claim });
@@ -124,6 +126,25 @@ test('Negated lists and low beam do not create false visual or speech faults', (
     ).status,
     'draft',
   );
+});
+
+test('Tread separation is critical and a conflicting photo blocks bulk confirmation', () => {
+  const item = { id: 'tires', type: 'visual', photoRequired: true };
+  const assessment = combineEvidenceAssessment(item, {
+    claim: 'Front tire has tread separation.',
+  });
+  assert.equal(assessment.status, 'sr');
+  assert.equal(assessment.severity, 'critical');
+  const entry = {
+    claim: 'Right tire has tread separation.',
+    evidenceDisposition: 'sr',
+    photos: [{ image: 'fixture' }],
+    photoResults: [{ condition: 'concern', checklistMatch: 'conflict' }],
+  };
+  const session = { entries: { tires: entry } };
+  assert.equal(confirmReviewedEntries({ items: [item] }, session).skipped, 1);
+  entry.visualConflictResolution = 'sr';
+  assert.equal(confirmReviewedEntries({ items: [item] }, session).sr, 1);
 });
 
 test('Mapped words come from a contiguous statement, not repeated vocabulary elsewhere', () => {

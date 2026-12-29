@@ -519,6 +519,7 @@ def assess(text, critical=False, administrative=False):
         r"(?:leaks?|leakage|damage|cracks?|issues?|problems?|fault codes?|faults?|"
         r"safety events?|events?|incidents?|near miss(?:es)?|injury|defects?|"
         r"missing|broken|loose|cuts?|punctures?|wear|worn|corrosion|rust|"
+        r"tread (?:or belt )?separation|sidewall bulg(?:e|es|ing)|exposed (?:tire )?cords|"
         r"abnormal (?:sound|vibration|smoke))"
     )
     cleaned = re.sub(
@@ -539,6 +540,7 @@ def assess(text, critical=False, administrative=False):
             r"\b("
             r"leaks?|leaking|leakage|drip(?:s|ping)?|seep(?:s|ing)?|cracks?|cracked|cut|cuts|puncture|punctured|"
             r"torn|damaged|damage|broken|missing|loose|low|empty|fault|faults|"
+            r"tread (?:or belt )?separation|sidewall bulg(?:e|es|ing)|exposed (?:tire )?cords|"
             r"failed|fails|failure|defect|defective|problem|issue|unsafe|overheat\w*|"
             r"injury|injured|collision|near miss|incident|dirty|not working|not good|"
             r"not secured|not chocked|not off|(?:does|do) not work|not functioning|"
@@ -576,7 +578,8 @@ def assess(text, critical=False, administrative=False):
         ):
             severity = "major"
         if re.search(
-            r"\b(critical|unsafe to operate|unsafe|fire risk|cannot (?:steer|stop|brake)|could not (?:steer|stop|brake)|unable to (?:steer|stop|brake)|injury|injured|collision|brake failure|brakes failed|brakes do not work)\b",
+            r"\b(critical|unsafe to operate|unsafe|fire risk|cannot (?:steer|stop|brake)|could not (?:steer|stop|brake)|unable to (?:steer|stop|brake)|injury|injured|collision|brake failure|brakes failed|brakes do not work|"
+            r"tread (?:or belt )?separation|sidewall bulg(?:e|es|ing)|exposed (?:tire )?cords)\b",
             cleaned,
         ):
             severity = "critical"
@@ -780,7 +783,20 @@ def entry_assessment(item, entry):
             ),
         }
     decision = combine_assessment(speech, visual)
-    if decision["conflict"] and entry.get("visualConflictResolution") == "ok":
+    if (
+        decision["reportedIssue"]
+        and entry.get("visualConflictResolution") != "sr"
+        and any(row.get("checklistMatch") == "conflict" for row in concerns)
+    ):
+        decision.update(
+            conflict=True,
+            reason="The reported fault and photo disagree. Confirm the location and condition.",
+        )
+    if (
+        decision["conflict"]
+        and not decision["reportedIssue"]
+        and entry.get("visualConflictResolution") == "ok"
+    ):
         decision.update(
             disposition="ok",
             reportedIssue=False,

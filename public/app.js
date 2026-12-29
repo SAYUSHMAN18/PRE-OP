@@ -505,7 +505,7 @@ function renderResult() {
   const evidenceDecision = combineEvidenceAssessment(item(), entry());
   const conflictActions = evidenceDecision.conflict
     ? `<div class="evidence-conflict-actions" role="group" aria-label="Resolve speech and visual evidence conflict">
-        <p><strong>Evidence conflict:</strong> the spoken statement says this item is acceptable, while the photo review found a possible concern. Review both and choose the actual condition.</p>
+        <p><strong>Evidence conflict:</strong> the spoken statement and photo disagree. Check the component, location and condition before confirming.</p>
         <div class="button-row">
           <button type="button" class="button danger" data-conflict-resolution="sr">Mark service required</button>
           <button type="button" class="button secondary" data-conflict-resolution="ok">Resolve as OK</button>
@@ -541,7 +541,7 @@ function resolveEvidenceConflict(resolution) {
   current.confirmed = false;
   current.confirmedAt = null;
   if (resolution === 'sr') {
-    delete current.visualConflictResolution;
+    current.visualConflictResolution = 'sr';
     current.reportedIssue = true;
     current.speechReportedIssue = true;
     current.outcome = 'fault';

@@ -28,6 +28,8 @@ class AccuracyBoundaryTests(unittest.TestCase):
             "No cuts or punctures",
             "No signs of wear",
             "No corrosion or rust",
+            "No tread separation or exposed cords",
+            "No sidewall bulges",
             "Headlight high and low beam work normally",
         ):
             with self.subTest(text=text):
@@ -40,6 +42,9 @@ class AccuracyBoundaryTests(unittest.TestCase):
             "Unable to brake",
             "Minor scratch but brake failure",
             "Fire risk near the fuel line",
+            "Front tire has tread separation",
+            "A sidewall bulge on the rear tire",
+            "Exposed tire cords",
         ):
             with self.subTest(text=text):
                 result = assess(text)
@@ -88,6 +93,117 @@ class AccuracyBoundaryTests(unittest.TestCase):
 
 
 class RuntimeTests(unittest.TestCase):
+    def test_head_on_photo_side_is_normalized_before_claim_comparison(self):
+        verifier = VisionVerifier("test-key", "test-model")
+        verifier.generate = lambda parts, properties: {
+            "frames": [
+                {
+                    "frameIndex": 0,
+                    "itemId": "lights",
+                    "confidence": 0.96,
+                    "relevant": True,
+                    "adequate": True,
+                    "componentName": "headlight",
+                    "componentPosition": "front-left",
+                    "cameraView": "front",
+                    "imageSide": "left",
+                    "condition": "concern",
+                    "defectType": "missing part",
+                    "severitySuggestion": "major",
+                    "visualObservation": "The headlight is missing.",
+                    "possibleConcern": "Missing headlight.",
+                    "location": "front-left",
+                    "claimRelation": "unclear",
+                    "limitations": "",
+                }
+            ]
+        }
+        machine = {
+            "id": "car",
+            "name": "Car",
+            "sourceDocument": "test checklist",
+            "items": [
+                {
+                    "id": "lights",
+                    "title": "Lights",
+                    "section": "Exterior",
+                    "sourceLabel": "Lights",
+                    "type": "visual",
+                    "components": ["headlight"],
+                    "critical": True,
+                    "criteria": "Visible damage",
+                }
+            ],
+        }
+        row = verifier._review_frames(
+            machine, [{"mime": "image/jpeg", "raw": b"fixture", "elapsedSeconds": 0}]
+        )["frames"][0]
+        self.assertEqual(row["componentPosition"], "front-right")
+        self.assertEqual(row["location"], "front-right")
+
+    def test_frame_comparison_uses_only_narration_about_the_matched_component(self):
+        from app import load_checklists
+
+        _, machines = load_checklists(ROOT)
+        machine = next(machine for machine in machines if machine["id"] == "car-demo")
+        verifier = VisionVerifier("test-key", "test-model")
+        requests = []
+
+        def generate(parts, _schema):
+            requests.append(parts[0]["text"])
+            return {
+                "relations": [
+                    {
+                        "frameIndex": 0,
+                        "relation": "consistent",
+                        "reason": "Same component",
+                    }
+                ]
+            }
+
+        verifier.generate = generate
+        row = {
+            "frameIndex": 0,
+            "checklistItemId": "car-front-tires",
+            "adequate": True,
+            "componentPosition": "front",
+            "condition": "concern",
+            "possibleFault": "Tread separation",
+            "visualObservation": "Tread separation",
+            "limitations": "",
+        }
+        mixed = "The front tire has tread separation, the right headlight is missing, the horn works normally."
+        verifier.validate_frame_claims(machine, [{"narration": mixed}], [row])
+        self.assertIn('"statement": "The front tire has tread separation"', requests[0])
+        self.assertNotIn("horn works", requests[0])
+        self.assertNotIn("headlight is missing", requests[0])
+        self.assertEqual(row["checklistMatch"], "consistent")
+
+    def test_reported_fault_remains_flagged_when_photo_disagrees_on_location(self):
+        item = {"type": "visual", "critical": True}
+        entry = {
+            "claim": "Right headlight is missing",
+            "photoResults": [
+                {
+                    "condition": "concern",
+                    "possibleFault": "Left headlight missing",
+                    "checklistMatch": "conflict",
+                }
+            ],
+        }
+        self.assertTrue(entry_assessment(item, entry)["conflict"])
+        self.assertTrue(entry_assessment(item, entry)["reportedIssue"])
+        self.assertTrue(
+            entry_assessment(item, {**entry, "visualConflictResolution": "ok"})[
+                "conflict"
+            ]
+        )
+        self.assertFalse(
+            entry_assessment(item, {**entry, "visualConflictResolution": "sr"})[
+                "conflict"
+            ]
+        )
+
     def test_frame_observer_is_independent_and_comparison_failure_retains_findings(
         self,
     ):

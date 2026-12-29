@@ -59,6 +59,27 @@ The automated suites use fixtures and test doubles; they do not validate real wo
 
 The default profile remains convenient for local and ngrok pilot testing. Before a real site pilot, configure the fail-closed production profile, HTTPS proxy, authentication, monitoring, and verified off-host backups described in [docs/PRODUCTION.md](docs/PRODUCTION.md). Run `scripts/preflight.py --production` before every release and `backup.cmd` after each shift.
 
+## Replay a media inspection
+
+To validate with your own media, run `python -m scripts.full_media_replay manifest.json --output replay.json` from the repository root. The replay uploads the supplied video to a temporary local inspection, transcribes its audio and the separate microphone recording, and runs the normal client review against the configured models. The JSON manifest uses paths relative to its location:
+
+```json
+{
+  "machineId": "car-demo",
+  "audio": {"file": "narration.wav", "mime": "audio/wav", "seconds": 12},
+  "video": {"file": "walkaround.webm", "mime": "video/webm", "seconds": 12},
+  "photos": [{"file": "headlight.jpg", "seconds": 4}],
+  "expected": {
+    "mappings": {"car-exterior-lights": "sr"},
+    "frameItems": ["car-exterior-lights"],
+    "faults": {"car-exterior-lights": "major"},
+    "score": 75
+  }
+}
+```
+
+Use media approved for Gemini processing. Whisper runs locally, and the configured Gemini service receives the stills and transcript. The output contains inspection observations, so keep it with the approved test data.
+
 ## Project layout
 
 ```text

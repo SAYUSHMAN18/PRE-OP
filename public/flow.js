@@ -113,6 +113,10 @@ export function combineEvidenceAssessment(item, entry = {}) {
     .replace(/\bweren't\b/g, 'were not');
   const cleanedClaim = claim
     .replace(
+      /\b(?:no|without)\s+(?:(?:visible|any|signs of)\s+)*(?:tread (?:or belt )?separation|sidewall bulg(?:e|es|ing)|exposed (?:tire )?cords)(?:\s*(?:and|or)\s+(?:tread (?:or belt )?separation|sidewall bulg(?:e|es|ing)|exposed (?:tire )?cords))*\b/g,
+      '',
+    )
+    .replace(
       /\b(?:no|without)\s+(?:(?:visible|new|any|signs of)\s+)*(?:leaks?|leakage|damage|cracks?|cuts?|punctures?|issues?|problems?|faults?|missing|broken|loose|wear|worn|corrosion|rust|defects?)(?:\s*(?:and|or)\s+(?:(?:visible|new|any|signs of)\s+)*(?:leaks?|leakage|damage|cracks?|cuts?|punctures?|issues?|problems?|faults?|missing|broken|loose|wear|worn|corrosion|rust|defects?))*\b/g,
       '',
     )
@@ -163,7 +167,7 @@ export function combineEvidenceAssessment(item, entry = {}) {
   );
   const ranks = { minor: 1, moderate: 2, major: 3, critical: 4 };
   const criticalSpeech =
-    /\b(?:unsafe|fire risk|brake failure|brakes (?:failed|do not work)|(?:cannot|can not|could not) (?:steer|stop|brake)|unable to (?:steer|stop|brake))\b/.test(
+    /\b(?:unsafe|fire risk|brake failure|brakes (?:failed|do not work)|(?:cannot|can not|could not) (?:steer|stop|brake)|unable to (?:steer|stop|brake)|tread (?:or belt )?separation|sidewall bulg(?:e|es|ing)|exposed (?:tire )?cords)\b/.test(
       cleanedClaim,
     );
   const severities = [
@@ -181,10 +185,12 @@ export function combineEvidenceAssessment(item, entry = {}) {
       row.condition === 'unknown',
   );
 
-  if (speechFault)
+  if (speechFault || (!speechUnknown && criticalSpeech))
     return {
       status: 'sr',
-      conflict: false,
+      conflict:
+        entry.visualConflictResolution !== 'sr' &&
+        concerns.some((row) => row.checklistMatch === 'conflict'),
       severity: worstSeverity,
       reason: 'The operator reported a concern; visual evidence cannot dismiss it.',
     };
