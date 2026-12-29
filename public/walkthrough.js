@@ -235,19 +235,15 @@ export class Walkthrough {
   }
   mount() {
     document.getElementById('walkthrough').innerHTML = `
-        <div class="eyebrow">VOICE + CAMERA → FULL INSPECTION</div>
-        <h2 id="walkTitle">Describe the vehicle as you inspect it</h2>
+        <div class="workspace-capture">
+        <header class="capture-heading">
+          <span class="eyebrow">CAMERA AND VOICE</span>
+          <h2 id="walkTitle">Continuous walkaround</h2>
+        </header>
         <p id="walkIntro" class="small muted">
           Start voice + camera together. Keep the camera on the part you are describing and name the
           section/check as you move: “Front tire has a cut. Engine oil is low.”
         </p>
-        <section id="walkMachineRoute" class="walk-machine-route hidden" aria-label="Machine-specific inspection coverage">
-          <div class="walk-route-heading">
-            <div><span class="eyebrow">SOURCE-FORM COVERAGE</span><strong id="walkRouteName"></strong></div>
-            <span>Any order</span>
-          </div>
-          <div id="walkRouteRows"></div>
-        </section>
         <label for="walkSection">Section context</label>
         <select id="walkSection"></select>
         <div id="walkPartGuide" class="walk-part-guide hidden">
@@ -259,7 +255,18 @@ export class Walkthrough {
             <button id="walkReviewFields" class="button secondary">Review captured checks</button>
           </div>
         </div>
-        <div class="voice-camera-row">
+        <div class="capture-viewfinder">
+          <div class="capture-idle">
+            <span class="viewfinder-mark" aria-hidden="true"></span>
+            <strong>Camera preview</strong>
+            <span>Start recording to open the camera and microphone.</span>
+          </div>
+          <div id="walkVideoStage" class="walk-video-stage hidden">
+            <video id="walkVideo" class="walk-video" autoplay muted playsinline aria-label="Live inspection camera preview"></video>
+            <span id="walkCaptureBadge" class="walk-capture-badge">Camera ready</span>
+          </div>
+        </div>
+        <div class="voice-camera-row capture-controls">
           <button id="walkRecord" class="button record-button">Start voice + camera</button>
           <button id="walkPhoto" class="button secondary">Take snapshot</button>
         </div>
@@ -275,25 +282,14 @@ export class Walkthrough {
           <p class="small muted">Connect a headset before starting. Compare both processing modes before choosing a default.</p>
         </details>
         <p id="walkQuality" class="small" role="status"></p>
-        <div id="walkVideoStage" class="walk-video-stage hidden">
-          <video
-            id="walkVideo"
-            class="walk-video"
-            autoplay
-            muted
-            playsinline
-            aria-label="Live inspection camera preview"
-          ></video>
-          <span id="walkCaptureBadge" class="walk-capture-badge">Camera ready</span>
-        </div>
-        <p id="walkStatus" class="small" role="status">Live transcript and field suggestions appear here.</p>
+        <p id="walkStatus" class="small" role="status">The transcript appears here as you speak.</p>
         <progress id="walkMeter" max="1" value="0" aria-label="Inspection microphone level"></progress>
-        <label for="walkText" class="sr-only">Whole inspection dictation</label>
+        <label for="walkText" id="walkTextLabel">Inspection transcript</label>
         <textarea
           id="walkText"
           rows="4"
           maxlength="12000"
-          placeholder="Speak across checks, or type the same observations here."
+          placeholder="Your dictation appears here. You can also type or correct observations."
         ></textarea>
         <div id="walkDictationTools" class="walk-tools">
           <button id="walkMap" class="text-button">Fill fields from text</button>
@@ -306,7 +302,7 @@ export class Walkthrough {
             class="sr-only"
           />
         </div>
-        <section id="walkBikeReview" class="bike-review-panel hidden">
+        <section id="walkBikeReview" class="bike-review-panel hidden" aria-label="Evidence review">
           <div id="walkPipeline" class="model-pipeline" aria-label="AI processing stages">
             <span data-stage="audio">1 · Audio transcript</span>
             <span data-stage="mapping">2 · Checklist mapping</span>
@@ -320,42 +316,57 @@ export class Walkthrough {
           <button id="walkAnalyze" class="button primary full">Review recording and images with AI</button>
           <p id="walkReviewProgress" class="small" role="status">After recording, speech and stills will be interpreted here.</p>
           <button id="walkConfirmMapped" class="button primary full">Confirm reviewed OK &amp; SR results</button>
-          <button id="walkReport" class="button secondary full">View summary and faults</button>
         </section>
-        <section id="walkLiveSummary" class="live-inspection-summary hidden" aria-live="polite">
+        </div>
+        <div class="workspace-record">
+        <section id="walkLiveSummary" class="live-inspection-summary hidden" aria-label="Inspection progress">
           <div class="live-summary-heading">
             <div>
-              <div class="eyebrow">AUTOMATIC INSPECTION RECORD</div>
-              <h3 id="walkLiveTitle">Waiting for capture</h3>
+              <h2>Inspection record</h2>
+              <p id="walkLiveTitle" class="small muted">Waiting for capture</p>
             </div>
             <span id="walkLiveState" class="live-state">READY</span>
           </div>
           <div class="live-summary-metrics">
             <div><strong id="walkPhotoMetric">0</strong><span>photos</span></div>
             <div><strong id="walkMappedMetric">0</strong><span>checks filled</span></div>
-            <div><strong id="walkOkMetric">0</strong><span>OK</span></div>
+            <div><strong id="walkOkMetric">0</strong><span>OK stated</span></div>
             <div><strong id="walkFaultMetric">0</strong><span>concerns</span></div>
-            <div><strong id="walkCoverageMetric">0%</strong><span>coverage</span></div>
-          </div>
-          <div class="live-transcript-card">
-            <span>LIVE DICTATION</span>
-            <p id="walkLiveTranscript">Your words will appear here while you inspect.</p>
+            <div><strong id="walkCoverageMetric">0%</strong><span>reviewed</span></div>
           </div>
           <div id="walkLatestFinding" class="latest-finding"></div>
         </section>
+        <div id="walkRecordViews" class="workspace-views hidden" role="group" aria-label="Inspection record views">
+          <button type="button" data-record-view="checklist" aria-pressed="true" aria-controls="walkDraft">Checklist</button>
+          <button type="button" data-record-view="coverage" aria-pressed="false" aria-controls="walkMachineRoute">Coverage</button>
+          <button type="button" data-record-view="evidence" aria-pressed="false" aria-controls="walkEvidence">Evidence</button>
+        </div>
+        <button id="walkReport" class="button secondary full hidden">Open summary and faults</button>
         <section id="walkDraft" class="automatic-draft hidden">
-          <div class="eyebrow">VOICE → CHECKLIST</div>
-          <h3>Pre-op inspection · filled by AI</h3>
-          <p class="small muted">Speech and photos fill the exact source-form rows behind this coverage view. Yellow rows are safety items. Nothing is certified until operator review.</p>
-          <div class="checklist-legend"><span><mark>Highlighted</mark> safety item</span><span>🎙 voice</span><span>📷 photo</span><span>✦ AI review</span><span><b>SR</b> service required</span></div>
-          <details id="walkChecklistDetails" class="walk-checklist-details">
-            <summary id="walkChecklistSummary">Open exact checklist</summary>
+          <div id="walkChecklistTools" class="checklist-toolbar">
+            <div><h3>Machine checklist</h3><p id="walkChecklistSummary" class="small muted"></p></div>
+            <label for="walkChecklistFilter">Show
+              <select id="walkChecklistFilter">
+                <option value="all">All checks</option>
+                <option value="attention">Needs attention</option>
+                <option value="uninspected">Not started</option>
+              </select>
+            </label>
+          </div>
+          <div class="checklist-legend"><span><mark>Safety item</mark></span><span>🎙 Voice</span><span>📷 Photo</span><span>✦ AI review</span><span><b>SR</b> Service required</span></div>
+          <div class="walk-checklist-details">
             <div id="walkChecklistSheet" class="walk-checklist-sheet"></div>
-          </details>
+          </div>
           <details id="walkMappedDetails" class="mapped-details hidden">
             <summary>Mapped voice statements</summary>
             <div id="walkResults" aria-live="polite"></div>
           </details>
+        </section>
+        <section id="walkMachineRoute" class="walk-machine-route hidden" aria-label="Machine-specific inspection coverage">
+          <div class="walk-route-heading">
+            <div><h3>Walkaround coverage</h3><p id="walkRouteName" class="small muted"></p></div>
+          </div>
+          <div id="walkRouteRows"></div>
         </section>
         <details id="walkEvidence" open>
           <summary>Photos, video and mapped evidence</summary>
@@ -376,10 +387,7 @@ export class Walkthrough {
           <div id="walkRecordings"></div>
         </details>
         </details>
-        <p class="small muted">
-          Named fields fill after the final transcript. Nothing is confirmed automatically. Unclear
-          statements remain below for assignment.
-        </p>`;
+        </div>`;
     this.el = (id) => document.getElementById(id);
     this.voice = new VoiceCapture({
       getBinding: () => {
@@ -477,6 +485,11 @@ export class Walkthrough {
       this.reviewBike();
     };
     this.el('walkReport').onclick = () => this.o.report();
+    this.el('walkRecordViews').onclick = (event) => {
+      const button = event.target.closest('[data-record-view]');
+      if (button) this.showRecordView(button.dataset.recordView);
+    };
+    this.el('walkChecklistFilter').onchange = () => this.renderChecklistSheet();
     this.el('walkConfirmMapped').onclick = () => {
       if (this.controlsLocked() || this.state().speechNeedsReview) return;
       const { machine, session } = this.o.context();
@@ -749,6 +762,7 @@ export class Walkthrough {
   }
   updateControls() {
     const active = this.controlsLocked();
+    const profile = machineProfile(this.o.context().machine);
     this.el('walkRecord').textContent = this.sessionRecording
       ? 'Stop & save video'
       : this.recording
@@ -760,7 +774,7 @@ export class Walkthrough {
             : this.videoStream
               ? 'Resume dictation'
               : this.isBike()
-                ? 'Start continuous inspection'
+                ? profile.startLabel
                 : 'Start voice + camera';
     // Photo processing must never prevent stopping an active microphone.
     this.el('walkRecord').disabled = !this.sessionRecording && !this.recording && active;
@@ -787,8 +801,8 @@ export class Walkthrough {
           ? 'Review updated transcript with AI'
           : this.state().reviewSummary
             ? 'Run AI review again'
-            : 'Review recording and images with AI';
-      this.el('walkReport').disabled = active || !this.state().reviewSummary;
+            : profile.reviewLabel;
+      this.el('walkReport').disabled = active;
       const confirmable = Object.values(this.o.context().session.entries || {}).filter(
         (entry) =>
           entry.claim?.trim() &&
@@ -803,7 +817,7 @@ export class Walkthrough {
         active || !this.state().reviewSummary || this.state().speechNeedsReview || !confirmable;
       this.el('walkConfirmMapped').textContent = confirmable
         ? `Confirm ${confirmable} reviewed OK & SR result${confirmable === 1 ? '' : 's'}`
-        : 'Reviewed results confirmed';
+        : 'No checks ready to confirm';
     }
     this.renderResults();
     this.renderRecordings();
@@ -840,14 +854,19 @@ export class Walkthrough {
     this.el('walkPhotoTarget').classList.toggle('hidden', this.isBike());
     this.el('walkDictationTools').classList.toggle('hidden', this.isBike());
     this.el('walkBikeReview').classList.toggle('hidden', !this.isBike());
+    this.el('walkReport').classList.toggle('hidden', !this.isBike());
+    this.el('walkRecordViews').classList.toggle('hidden', !this.isBike());
+    this.el('walkChecklistTools').classList.toggle('hidden', !this.isBike());
+    this.el('walkChecklistFilter').value = 'all';
+    this.showRecordView('checklist');
     this.el('walkEvidence').open = !this.isBike();
     this.el('walkVideoTitle').classList.toggle('hidden', !this.isBike());
     this.el('walkVideoHint').classList.toggle('hidden', !this.isBike());
     this.el('walkSection').classList.toggle('hidden', this.isBike());
     this.el('walkSection').previousElementSibling.classList.toggle('hidden', this.isBike());
-    this.el('walkTitle').textContent = profile.walkTitle;
+    this.el('walkTitle').textContent = this.isBike() ? 'Continuous walkaround' : profile.walkTitle;
     this.el('walkChecklistSummary').textContent =
-      `Open exact ${machine.items.length}-field ${profile.model} form`;
+      `${machine.items.length} checks · ${profile.sourceLabel}`;
     this.el('walkIntro').textContent = this.isBike()
       ? profile.walkIntro
       : 'Start voice + camera together. Keep the camera on the part you are describing and name the section/check as you move.';
@@ -860,7 +879,6 @@ export class Walkthrough {
     this.el('walkVideos').after(this.el('walkPhotoTarget'));
     this.el('walkRecord').textContent = this.isBike() ? profile.startLabel : 'Start voice + camera';
     this.el('walkAnalyze').textContent = profile.reviewLabel;
-    this.renderMachineRoute();
     this.renderPartGuide();
     this.el('walkText').value = w.text;
     this.el('walkVideo').srcObject = null;
@@ -948,7 +966,7 @@ export class Walkthrough {
   renderResults() {
     const { machine } = this.o.context(),
       w = this.state();
-    this.el('walkDraft').classList.toggle('hidden', !this.isBike() && !w.observations.length);
+    if (!this.isBike()) this.el('walkDraft').classList.toggle('hidden', !w.observations.length);
     this.el('walkChecklistSheet').classList.toggle('hidden', !this.isBike());
     this.el('walkMappedDetails').classList.toggle('hidden', !w.observations.length);
     this.el('walkResults').innerHTML = w.observations.length
@@ -1024,40 +1042,70 @@ export class Walkthrough {
     const profile = machineProfile(machine),
       board = this.el('walkMachineRoute');
     if (!board) return;
-    board.classList.toggle('hidden', !profile.routes.length);
-    if (!profile.routes.length) return;
+    if (!this.isBike()) return;
     this.el('walkRouteName').textContent = `${profile.manufacturer} ${profile.model}`;
-    this.el('walkRouteRows').innerHTML = routeCoverage(machine, session.entries)
-      .map((route, index) => {
+    const groupRows = profile.routes.length
+      ? routeCoverage(machine, session.entries)
+      : [...new Set(machine.items.map((item) => item.section))].map((section) => {
+          const items = machine.items.filter((item) => item.section === section);
+          return {
+            title: section,
+            total: items.length,
+            confirmed: items.filter((item) => session.entries[item.id]?.confirmed).length,
+          };
+        });
+    this.el('walkRouteRows').innerHTML = groupRows
+      .map((route) => {
         const state =
           route.confirmed === route.total ? 'complete' : route.recorded ? 'started' : 'open';
         return `<article class="walk-route-row ${state}">
-          <span>${index + 1}</span>
-          <div><strong>${esc(route.title)}</strong><small>${esc(route.cue)}</small></div>
-          <b>${route.recorded}/${route.total}</b>
+          <div><strong>${esc(route.title)}</strong>${route.cue ? `<small>${esc(route.cue)}</small>` : ''}</div>
+          <b>${route.confirmed}/${route.total} reviewed</b>
         </article>`;
       })
       .join('');
+  }
+  showRecordView(view) {
+    const panels = {
+      checklist: 'walkDraft',
+      coverage: 'walkMachineRoute',
+      evidence: 'walkEvidence',
+    };
+    for (const [key, id] of Object.entries(panels)) {
+      const panel = this.el(id);
+      panel.classList.toggle('hidden', this.isBike() ? key !== view : key === 'coverage');
+      if (this.isBike() && key === view && key === 'evidence') panel.open = true;
+    }
+    for (const button of this.el('walkRecordViews').querySelectorAll('button'))
+      button.setAttribute('aria-pressed', String(button.dataset.recordView === view));
   }
   renderChecklistSheet() {
     const container = this.el('walkChecklistSheet');
     if (!container || !this.isBike()) return;
     const { machine, session } = this.o.context();
+    const filter = this.el('walkChecklistFilter').value;
     let section = '';
-    container.innerHTML = machine.items
-      .map((item) => {
-        const entry = session.entries?.[item.id];
-        const presentation = checklistPresentation(item, entry);
-        const heading = item.section !== section ? `<h4>${esc(item.section)}</h4>` : '';
-        section = item.section;
-        return `${heading}<button class="checklist-sheet-row ${presentation.safety ? 'safety-item' : ''}" data-checklist-open="${esc(item.id)}">
+    container.innerHTML =
+      machine.items
+        .map((item) => {
+          const entry = session.entries?.[item.id];
+          const presentation = checklistPresentation(item, entry);
+          if (
+            (filter === 'attention' &&
+              (presentation.state === 'empty' || presentation.state === 'ok')) ||
+            (filter === 'uninspected' && presentation.state !== 'empty')
+          )
+            return '';
+          const heading = item.section !== section ? `<h4>${esc(item.section)}</h4>` : '';
+          section = item.section;
+          return `${heading}<button class="checklist-sheet-row ${presentation.safety ? 'safety-item' : ''}" data-checklist-open="${esc(item.id)}">
         <span class="sheet-tick ${presentation.state}" aria-hidden="true">${presentation.symbol}</span>
-        <span class="sheet-copy">${presentation.safety ? `<mark>${esc(item.title)}</mark>` : esc(item.title)}<small>${esc(presentation.label)}</small>${entry?.claim ? `<small class="sheet-evidence">🎙 ${esc(entry.claim.slice(0, 150))}</small>` : ''}${entry?.visualFinding || entry?.result?.visualObservation ? `<small class="sheet-evidence">📷 ${esc((entry.visualFinding || entry.result.visualObservation).slice(0, 150))}</small>` : ''}${entry?.evidenceConflict ? '<small class="sheet-conflict">⚠ Speech and visual disagree</small>' : ''}${entry?.confirmed ? `<small class="sheet-confirmed">Confirmed ${esc(entry.confirmedAt ? new Date(entry.confirmedAt).toLocaleString() : '')}</small>` : ''}</span>
+        <span class="sheet-copy">${presentation.safety ? `<mark>${esc(item.title)}</mark>` : esc(item.title)}<small>${esc(presentation.label)}${item.sourcePhotoRequired && !photosFor(entry || {}).length ? ' · Photo required' : ''}</small>${entry?.claim ? `<small class="sheet-evidence">🎙 ${esc(entry.claim.slice(0, 150))}</small>` : ''}${entry?.visualFinding || entry?.result?.visualObservation ? `<small class="sheet-evidence">📷 ${esc((entry.visualFinding || entry.result.visualObservation).slice(0, 150))}</small>` : ''}${entry?.evidenceConflict ? '<small class="sheet-conflict">⚠ Speech and visual disagree</small>' : ''}${entry?.confirmed ? `<small class="sheet-confirmed">Confirmed ${esc(entry.confirmedAt ? new Date(entry.confirmedAt).toLocaleString() : '')}</small>` : ''}</span>
         <span class="check-sources">${presentation.sources}</span>
         <span class="sheet-status"><span class="check-pill ${presentation.state}">${presentation.code}</span>${presentation.severity ? `<span class="severity-tag severity-${esc(presentation.severity)}">${esc(presentation.severity)}</span>` : ''}</span>
       </button>`;
-      })
-      .join('');
+        })
+        .join('') || '<p class="checklist-empty muted">No checks match this filter.</p>';
   }
   renderDashboard() {
     const summary = this.el('walkLiveSummary');
@@ -1087,16 +1135,14 @@ export class Walkthrough {
       if (frame.analysis?.possibleFault || frame.analysis?.unresolvedConcern)
         concerns.add(frame.analysis.checklistItemId || `frame-${index}`);
     });
-    const required =
-      machine.items.filter((item) => item.required).length || machine.items.length || 1;
-    const coverage = Math.min(100, Math.round((100 * populated.size) / required));
+    const required = machine.items.filter((item) => item.required !== false);
+    const reviewed = required.filter((item) => session.entries[item.id]?.confirmed).length;
+    const coverage = required.length ? Math.round((100 * reviewed) / required.length) : 0;
     this.el('walkPhotoMetric').textContent = frames.length;
     this.el('walkMappedMetric').textContent = populated.size;
     this.el('walkOkMetric').textContent = okay.size;
     this.el('walkFaultMetric').textContent = concerns.size;
     this.el('walkCoverageMetric').textContent = `${coverage}%`;
-    this.el('walkLiveTranscript').textContent =
-      this.liveDraftText || w.text.trim() || 'Your words will appear here while you inspect.';
     const state =
       this.sessionRecording || this.recording
         ? ['RECORDING', 'Recording camera and dictation']

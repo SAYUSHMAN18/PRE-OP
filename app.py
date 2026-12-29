@@ -2948,6 +2948,7 @@ def make_server(application, host="127.0.0.1", port=3000):
                         "/app.js": ("app.js", "text/javascript; charset=utf-8"),
                         "/voice.js": ("voice.js", "text/javascript; charset=utf-8"),
                         "/styles.css": ("styles.css", "text/css; charset=utf-8"),
+                        "/workspace.css": ("workspace.css", "text/css; charset=utf-8"),
                         "/walkthrough.css": (
                             "walkthrough.css",
                             "text/css; charset=utf-8",

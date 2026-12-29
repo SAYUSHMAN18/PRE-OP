@@ -290,7 +290,13 @@ export function renderInspectionReport(machine, session, report) {
       <button id="deleteInspectionReport" class="button secondary">Delete inspection &amp; start fresh</button>
     </div>
     ${session.certifiedAt ? `<p class="notice"><strong>Certified by ${esc(session.certifiedBy || 'operator')}</strong> · ${esc(new Date(session.certifiedAt).toLocaleString())}</p>` : ''}
-    ${bikeSummary}
+    <div class="workspace-views report-views" role="group" aria-label="Report views">
+      <button type="button" data-report-view="summary" aria-pressed="true" aria-controls="reportSummaryPane">Summary</button>
+      <button type="button" data-report-view="checklist" aria-pressed="false" aria-controls="reportChecklistPane">Checklist</button>
+      <button type="button" data-report-view="faults" aria-pressed="false" aria-controls="reportFaultsPane">Faults <span>${report.faults.length}</span></button>
+      <button type="button" data-report-view="evidence" aria-pressed="false" aria-controls="reportEvidencePane">Evidence</button>
+    </div>
+    <section id="reportSummaryPane" data-report-panel="summary">
     <section class="score-card">
       <div>
         <span class="eyebrow">FAULT SCORE · HIGHER IS WORSE</span>
@@ -311,15 +317,9 @@ export function renderInspectionReport(machine, session, report) {
       <div><strong>${esc(statusCounts.uninspected)}</strong><span>Uninspected</span></div>
     </div>
     ${statusCounts.draft || statusCounts.uninspected ? `<p class="notice"><strong>Incomplete items:</strong> ${esc(statusCounts.draft)} captured item(s) are still Draft and ${esc(statusCounts.uninspected)} required item(s) are uninspected. Resolve them before certification.</p>` : ''}
-    <section class="readout-panel">
-      <div class="readout-heading"><div><span class="eyebrow">FINAL OPERATOR REVIEW</span><h2>Checklist readout</h2></div><div><button id="readSummaryAloud" class="button primary">Read summary aloud</button><button id="stopSummaryReadout" class="button secondary">Stop</button></div></div>
-      <p>Safety SR items appear first, followed by other SR items, Draft items and confirmed OK items. Tap any row to correct it.</p>
-      <div class="readout-filters"><button id="readoutExceptionsOnly" class="button secondary">Show SR &amp; Draft only</button><button id="readoutShowAll" class="button secondary">Show all items</button></div>
-      ${(report.readoutItems || []).some((item) => item.conflict) ? '<p class="notice">Speech and visual evidence conflict. This item remains a draft until the operator resolves it.</p>' : ''}
-      <div class="summary-readout-list">${renderReadout(report.readoutItems || [])}</div>
-      <details><summary>Verbal summary text</summary><pre class="verbal-summary-text">${esc(report.verbalSummaryText || report.readoutText || report.summary)}</pre></details>
-    </section>
     ${criticalNotice}
+    <h2>Section coverage</h2>
+    <div class="section-coverage">${renderSectionCoverage(report.sections)}</div>
     <details class="score-explanation">
       <summary>How the fault score is calculated</summary>
       <p>${esc(report.scoreMeaning)}</p>
@@ -331,12 +331,27 @@ export function renderInspectionReport(machine, session, report) {
         complete assessment.
       </p>
     </details>
-    <h2>Fault list · ${report.faults.length}</h2>
-    ${renderFaults(report.faults)}
-    <h2>Section coverage</h2>
-    <div class="section-coverage">${renderSectionCoverage(report.sections)}</div>
+    <p class="notice">${esc(machine.sourceStatusPolicy || 'This record contains operator statements and does not authenticate approval or certify safe operation.')}</p>
+    </section>
+    <section id="reportChecklistPane" data-report-panel="checklist" hidden>
+    <section class="readout-panel">
+      <div class="readout-heading"><div><span class="eyebrow">FINAL OPERATOR REVIEW</span><h2>Checklist readout</h2></div><div><button id="readSummaryAloud" class="button primary">Read summary aloud</button><button id="stopSummaryReadout" class="button secondary">Stop</button></div></div>
+      <p>Safety SR items appear first, followed by other SR items, Draft items and confirmed OK items. Tap any row to correct it.</p>
+      <div class="readout-filters"><button id="readoutExceptionsOnly" class="button secondary">Show SR &amp; Draft only</button><button id="readoutShowAll" class="button secondary">Show all items</button></div>
+      ${(report.readoutItems || []).some((item) => item.conflict) ? '<p class="notice">Speech and visual evidence conflict. This item remains a draft until the operator resolves it.</p>' : ''}
+      <div class="summary-readout-list">${renderReadout(report.readoutItems || [])}</div>
+      <details><summary>Verbal summary text</summary><pre class="verbal-summary-text">${esc(report.verbalSummaryText || report.readoutText || report.summary)}</pre></details>
+    </section>
     <h2>Pending review · ${report.pendingStatements ?? 0}</h2><p>Review unmapped text changes and pending recordings in the inspection before completion.</p>
     ${renderUnassigned(session.walkthrough?.observations || [])}
+    </section>
+    <section id="reportFaultsPane" data-report-panel="faults" hidden>
+    <h2>Fault list · ${report.faults.length}</h2>
+    ${criticalNotice}
+    ${renderFaults(report.faults)}
+    </section>
+    <section id="reportEvidencePane" data-report-panel="evidence" hidden>
+    ${bikeSummary}
     ${renderTimeline(machine, snapshots)}
     ${bike ? '<details><summary>All checklist fields and evidence</summary>' : '<h2>All fields & evidence</h2>'}
     ${machine.items.map((item) => renderField(session, item)).join('')}
@@ -345,5 +360,5 @@ export function renderInspectionReport(machine, session, report) {
     ${renderWholeInspectionClips(session.walkthrough?.audioClips || [])}
     <h2>Full inspection video</h2>
     ${renderWholeInspectionVideos(session)}
-    <p class="notice">${esc(machine.sourceStatusPolicy || 'This record contains operator statements and does not authenticate approval or certify safe operation.')}</p>`;
+    </section>`;
 }
