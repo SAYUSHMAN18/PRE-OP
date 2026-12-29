@@ -1,0 +1,294 @@
+/* Operator workspace. The camera surface is reserved for the real feed. */
+.app-shell {
+  max-width: 1220px;
+}
+.topbar {
+  min-height: 62px;
+}
+.topbar .brand {
+  font-size: 1.45rem;
+}
+.landing {
+  max-width: 960px;
+  margin: auto;
+}
+.landing-intro {
+  padding: clamp(20px, 4vw, 38px);
+  border-radius: 18px;
+  background: #182830;
+  color: #fff;
+}
+.landing-intro h1 {
+  margin: 0;
+  font-size: clamp(2rem, 5vw, 3.35rem);
+}
+.landing-intro p {
+  margin: 12px 0 22px;
+  color: #d5e0e6;
+}
+.landing-intro .primary {
+  background: #f8d64a;
+  color: #172129;
+}
+.machine-list-heading {
+  margin: 24px 0 12px;
+}
+.machine-cards {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr));
+}
+.machine-bar {
+  align-items: center;
+  justify-content: flex-start;
+}
+.machine-bar > div {
+  flex: 1;
+  min-width: 0;
+}
+.machine-bar .machine-mark {
+  min-width: 46px;
+  height: 44px;
+  background: var(--ink);
+  color: #fff;
+}
+.machine-bar #homeButton {
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+#backToCapture {
+  margin-top: 14px;
+}
+.bike-continuous-mode.bike-review-mode .advanced-walkthrough {
+  display: none;
+}
+#inspection.bike-continuous-mode .advanced-walkthrough .walkthrough {
+  display: grid;
+  gap: 16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.workspace-capture,
+.workspace-record {
+  min-width: 0;
+}
+.bike-continuous-mode :is(.workspace-capture, .workspace-record) {
+  padding: clamp(12px, 2vw, 20px);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #fff;
+}
+@media (min-width: 850px) {
+  #inspection.bike-continuous-mode .advanced-walkthrough .walkthrough {
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+    gap: 22px;
+    align-items: start;
+  }
+  .bike-continuous-mode .walk-checklist-details {
+    max-height: min(54dvh, 560px);
+    overflow: auto;
+  }
+}
+.capture-heading h2,
+.live-summary-heading h2 {
+  margin: 3px 0;
+  font-size: 1.65rem;
+}
+#walkIntro {
+  margin: 6px 0 12px;
+  font-size: 0.875rem;
+}
+.capture-viewfinder {
+  overflow: hidden;
+  border-radius: 14px;
+  background: #17252d;
+}
+.capture-idle {
+  min-height: clamp(148px, 28vw, 244px);
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 9px;
+  padding: 16px;
+  background: radial-gradient(ellipse at center, #2c424d, #152229 75%);
+  color: #e6eef2;
+  text-align: center;
+}
+.capture-viewfinder:has(#walkVideoStage:not(.hidden)) .capture-idle {
+  display: none;
+}
+.capture-idle > span:last-child {
+  color: #c2d0d7;
+  font-size: 0.875rem;
+}
+.viewfinder-mark {
+  width: 38px;
+  height: 27px;
+  border: 2px solid #c2d0d7;
+  border-radius: 4px;
+  position: relative;
+}
+.viewfinder-mark::after {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 11px;
+  height: 11px;
+  transform: translate(-50%, -50%);
+  border: 2px solid #c2d0d7;
+  border-radius: 50%;
+  content: '';
+}
+.capture-viewfinder #walkVideoStage {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: #111b21;
+}
+.capture-viewfinder .walk-video {
+  max-height: 49dvh;
+  object-fit: contain;
+}
+.capture-controls {
+  margin-top: 10px;
+}
+.capture-controls #walkRecord.recording {
+  background: #a82622;
+  color: white;
+}
+.capture-controls #walkPhoto {
+  min-height: 52px;
+}
+.workspace-capture #walkStatus {
+  min-height: 0;
+  margin: 7px 0;
+}
+.workspace-capture #walkTextLabel {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.workspace-capture #walkText {
+  line-height: 1.45;
+}
+.workspace-capture .bike-review-panel {
+  margin-bottom: 0;
+  background: #f3f6f8;
+  border-color: var(--line);
+}
+.workspace-record .live-inspection-summary,
+.workspace-record .automatic-draft,
+.workspace-record .walk-machine-route {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+.workspace-record .live-summary-metrics > div {
+  min-width: 0;
+}
+.workspace-record .latest-finding:has(> div:only-child):not(:has(img)) {
+  display: none;
+}
+.workspace-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.workspace-views button {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 7px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+.workspace-views button[aria-pressed='true'] {
+  border-bottom-color: var(--accent);
+  background: var(--panel);
+  color: var(--ink);
+}
+.workspace-views button span {
+  margin-left: 4px;
+}
+.checklist-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+#walkthrough .checklist-toolbar label {
+  display: flex;
+  margin: 0;
+  gap: 6px;
+  align-items: center;
+  font-size: 0.875rem;
+}
+#walkthrough .checklist-toolbar select {
+  width: auto;
+  color: var(--ink);
+  font-size: 0.875rem;
+}
+.workspace-record .checklist-legend {
+  margin: 0;
+  font-size: 0.75rem;
+}
+.workspace-record .walk-checklist-details .walk-checklist-sheet {
+  padding: 0 0 9px;
+}
+.workspace-record .walk-checklist-sheet h4 {
+  border-color: var(--accent);
+}
+.workspace-record .sheet-copy {
+  font-size: 0.875rem;
+}
+.checklist-empty {
+  padding: 14px;
+}
+.workspace-record .walk-route-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.workspace-record .walk-route-row small {
+  display: block;
+  font-size: 0.8125rem;
+}
+.workspace-record #walkReport {
+  margin-bottom: 15px;
+}
+#report {
+  max-width: 990px;
+  margin: auto;
+}
+#report .report-header p {
+  overflow-wrap: anywhere;
+}
+[data-report-panel] {
+  min-width: 0;
+}
+@media (max-width: 480px) {
+  .machine-bar .machine-mark {
+    display: none;
+  }
+  .machine-bar #homeButton {
+    padding-inline: 8px;
+  }
+  .landing-intro .button {
+    width: 100%;
+  }
+  .landing-intro .button + .button {
+    margin-top: 8px;
+  }
+}
+@media print {
+  .report-views {
+    display: none;
+  }
+  #report [data-report-panel][hidden] {
+    display: block;
+  }
+}

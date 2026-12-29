@@ -6,7 +6,7 @@ import { VoiceCapture } from '/voice.js';
 import { Camera } from '/camera.js';
 import { highlightedTranscript, captureDiagnostics } from '/bike-review.js';
 import { removeInspectionVideos } from '/video-evidence.js';
-import { FLEET_PROFILES, machineProfile, routeCoverage } from '/fleet-profile.js';
+import { FLEET_PROFILES, machineProfile } from '/fleet-profile.js';
 import {
   machineFromQR,
   photosFor,
@@ -103,48 +103,18 @@ const blankSession = (id) => ({
   checklistVersion: config.checklistVersion,
   autoRead: false,
 });
-function renderMachineRoute() {
-  if (!machine || !session) return;
-  const profile = machineProfile(machine),
-    routes = routeCoverage(machine, session.entries);
-  $('machineRoute').innerHTML = routes
-    .map((route, index) => {
-      const state =
-        route.confirmed === route.total ? 'complete' : route.recorded ? 'started' : 'open';
-      return `<article class="machine-route-card ${state}">
-        <span>${index + 1}</span>
-        <div><strong>${escape(route.title)}</strong><small>${escape(route.cue)}</small></div>
-        <b>${route.recorded}/${route.total}</b>
-      </article>`;
-    })
-    .join('');
-  $('machineHero').classList.toggle('hidden', !profile.routes.length);
-}
 function applyMachineIdentity() {
   const profile = machineProfile(machine),
-    fleet = Boolean(FLEET_PROFILES[machine.id]),
-    highlighted = machine.items.filter((row) => row.sourceHighlighted).length,
-    sourcePhotos = machine.items.filter((row) => row.sourcePhotoRequired).length;
+    fleet = Boolean(FLEET_PROFILES[machine.id]);
   document.body.dataset.machineTheme = profile.theme;
   $('inspection').dataset.inspectionProfile = machine.inspectionProfile || profile.id;
   document.querySelector('meta[name="theme-color"]').content =
     profile.theme === 'cat' ? '#16191c' : profile.theme === 'komatsu' ? '#003b70' : '#1f2a33';
   $('machineMark').textContent = profile.mark;
-  $('machinePortalEyebrow').textContent = profile.portalEyebrow;
-  $('machinePortalTitle').textContent = profile.portalTitle;
-  $('machineFacts').innerHTML = [
-    `${machine.items.length} exact form fields`,
-    `${highlighted} highlighted safety fields`,
-    `${sourcePhotos} source-required photos`,
-    profile.sourceLabel,
-  ]
-    .map((label) => `<span>${escape(label)}</span>`)
-    .join('');
-  $('machineHero').classList.toggle('hidden', !fleet);
+  document.title = `${machine.name} | Preop Inspector`;
   $('walkthroughSummary').textContent = fleet
     ? `Continuous ${profile.model} voice + camera inspection`
     : 'Continuous voice + camera inspection';
-  renderMachineRoute();
 }
 function showError(message) {
   $('error').textContent = message;
@@ -505,7 +475,6 @@ function renderChecklist() {
     })
     .join('');
   $('phaseNav').scrollLeft = scroll;
-  renderMachineRoute();
 }
 function renderResult() {
   const r = entry().result;
@@ -1290,6 +1259,7 @@ async function selectMachine(id) {
     $('inspection').classList.toggle('bike-continuous-mode', continuous);
     $('inspection').classList.toggle('fleet-continuous-mode', Boolean(FLEET_PROFILES[machine.id]));
     $('inspection').classList.remove('bike-review-mode');
+    $('backToCapture').classList.add('hidden');
     document.querySelector('.advanced-walkthrough').open = continuous;
     applyMachineIdentity();
     showError('');
@@ -1316,6 +1286,7 @@ function showLanding() {
   $('inspection').classList.add('hidden');
   $('report').classList.add('hidden');
   delete document.body.dataset.machineTheme;
+  document.title = 'Preop Inspector';
   document.querySelector('meta[name="theme-color"]').content = '#1f2a33';
   history.replaceState(null, '', '/');
 }
@@ -1327,6 +1298,19 @@ function navigate(index) {
   persist();
   window.scrollTo({ top: 0, behavior: 'smooth' });
   if (session.autoRead) readAloud();
+}
+function openInspectionField(id) {
+  const index = machine.items.findIndex((field) => field.id === id);
+  if (index < 0 || locked()) return;
+  stopSpeaking();
+  $('report').classList.add('hidden');
+  $('inspection').classList.remove('hidden');
+  if (machine.captureMode === 'continuous') {
+    $('inspection').classList.add('bike-review-mode');
+    $('backToCapture').classList.remove('hidden');
+  }
+  navigate(index);
+  $('itemTitle').scrollIntoView({ block: 'start' });
 }
 function itemStatus(i, e) {
   if (!e?.confirmed)
@@ -1340,11 +1324,11 @@ async function showReport() {
   if (locked()) return;
   stopSpeaking();
   walk?.stopVideo();
-  await persist();
   busy = true;
   updateButtons();
   showError('');
   try {
+    await persist();
     const result = await api('/api/report', session);
     session.computedReport = result;
     $('inspection').classList.add('hidden');
@@ -1353,10 +1337,21 @@ async function showReport() {
     $('backToInspection').onclick = () => {
       $('report').classList.add('hidden');
       $('inspection').classList.remove('hidden');
+      $('inspection').classList.remove('bike-review-mode');
+      $('backToCapture').classList.add('hidden');
       renderItem();
       window.scrollTo({ top: 0 });
     };
     $('printReport').onclick = () => window.print();
+    const reportViews = $('report').querySelectorAll('[data-report-view]');
+    const reportPanels = $('report').querySelectorAll('[data-report-panel]');
+    for (const button of reportViews) {
+      button.onclick = () => {
+        for (const view of reportViews) view.setAttribute('aria-pressed', String(view === button));
+        for (const panel of reportPanels)
+          panel.hidden = panel.dataset.reportPanel !== button.dataset.reportView;
+      };
+    }
     $('certifyReport').onclick = async () => {
       if (!result.complete || session.certifiedAt) return;
       session.certifiedAt = new Date().toISOString();
@@ -1397,14 +1392,7 @@ async function showReport() {
       );
     $('report')
       .querySelectorAll('[data-item]')
-      .forEach(
-        (button) =>
-          (button.onclick = () => {
-            $('report').classList.add('hidden');
-            $('inspection').classList.remove('hidden');
-            navigate(machine.items.findIndex((i) => i.id === button.dataset.item));
-          }),
-      );
+      .forEach((button) => (button.onclick = () => openInspectionField(button.dataset.item)));
     window.scrollTo({ top: 0 });
   } catch (error) {
     showError('Report unavailable: ' + error.message + '. Use Export draft to keep your evidence.');
@@ -1437,17 +1425,14 @@ function initializeWalkthrough() {
       $('cameraTranscript').textContent = text;
     },
     photo: openPhotoFor,
-    open: (id) => {
-      if (machine.captureMode === 'continuous') $('inspection').classList.add('bike-review-mode');
-      navigate(machine.items.findIndex((i) => i.id === id));
-      $('itemTitle').scrollIntoView({ block: 'start', behavior: 'smooth' });
-    },
+    open: openInspectionField,
     toggleReview: () => {
       if (walk.sessionRecording || walk.recording || walk.working) {
         showError('Stop the continuous recording before reviewing checklist fields.');
         return;
       }
       const reviewing = $('inspection').classList.toggle('bike-review-mode');
+      $('backToCapture').classList.toggle('hidden', !reviewing);
       $('walkReviewFields').textContent = reviewing
         ? 'Back to continuous camera'
         : 'Review captured checks';
@@ -1784,6 +1769,14 @@ async function initialize() {
       else navigate(session.activeIndex + 1);
     };
     $('reportButton').onclick = showReport;
+    $('backToCapture').onclick = () => {
+      if (locked()) return;
+      stopSpeaking();
+      $('inspection').classList.remove('bike-review-mode');
+      $('backToCapture').classList.add('hidden');
+      $('walkRecord').focus({ preventScroll: true });
+      window.scrollTo({ top: 0 });
+    };
     $('exportDraft').onclick = () =>
       downloadJSON(
         { ...session, exportedAt: new Date().toISOString() },

@@ -7,6 +7,7 @@
     <title>Preop — Mobile inspection</title>
     <link rel="stylesheet" href="/styles.css" />
     <link rel="stylesheet" href="/walkthrough.css" />
+    <link rel="stylesheet" href="/workspace.css" />
     <script src="/jsQR.js" defer></script>
     <script src="/qrcode.js" defer></script>
     <script type="module" src="/app.js"></script>
@@ -14,21 +15,19 @@
   <body>
     <div class="app-shell">
       <header class="topbar">
-        <a class="brand" href="/">p<span class="brand-dot"></span>reop</a
+        <a class="brand" href="/">Pre<span class="brand-dot"></span>op Inspector</a
         ><span id="connection" class="connection">Connecting…</span>
       </header>
       <div id="error" class="error hidden" role="alert"></div>
       <section id="landing" class="landing hidden">
-        <div class="eyebrow">FULL MACHINE INSPECTION</div>
-        <h1>Your vehicle.<br />Your voice.<br />Your inspection.</h1>
-        <p>
-          Scan or choose the vehicle. Follow its checklist, watch your words appear as you speak,
-          and photograph what you find.
-        </p>
-        <button id="scanQR" class="button primary large">Scan machine QR</button>
-        <button id="scanQRFile" class="button secondary">Read QR from a photo</button>
-        <input id="qrFile" type="file" accept="image/*" class="sr-only" />
-        <div class="divider">OR CHOOSE YOUR MACHINE</div>
+        <div class="landing-intro">
+          <h1>Start a pre-op inspection</h1>
+          <p>Scan the asset label. Walk around with your camera and describe what you see.</p>
+          <button id="scanQR" class="button primary large">Scan machine QR</button>
+          <button id="scanQRFile" class="button secondary">Read QR from a photo</button>
+          <input id="qrFile" type="file" accept="image/*" class="sr-only" />
+        </div>
+        <h2 class="machine-list-heading">Choose an asset</h2>
         <div id="machineCards" class="machine-cards"></div>
         <details class="qr-tools">
           <summary>Machine QR labels</summary>
@@ -52,32 +51,15 @@
       </section>
       <main id="inspection" class="hidden">
         <div class="machine-bar">
+          <span id="machineMark" class="machine-mark" aria-hidden="true"></span>
           <div>
-            <span class="eyebrow">INSPECTING</span>
+            <span class="eyebrow">PRE-OP INSPECTION</span>
             <h1 id="machineName"></h1>
             <span id="assetName" class="muted small"></span>
           </div>
-          <button id="homeButton" class="icon-button" aria-label="Switch machine">↗</button>
+          <button id="homeButton" class="button secondary">Switch asset</button>
         </div>
-        <section
-          id="machineHero"
-          class="machine-hero hidden"
-          aria-label="Machine inspection profile"
-        >
-          <div class="machine-hero-heading">
-            <span id="machineMark" class="machine-mark"></span>
-            <div>
-              <span id="machinePortalEyebrow" class="eyebrow"></span>
-              <h2 id="machinePortalTitle"></h2>
-            </div>
-          </div>
-          <div id="machineFacts" class="machine-facts"></div>
-          <div class="machine-route-heading">
-            <strong>Machine-specific coverage</strong>
-            <span>One recording · no forced checklist order</span>
-          </div>
-          <div id="machineRoute" class="machine-route"></div>
-        </section>
+        <button id="backToCapture" class="button secondary hidden">Back to walkaround</button>
         <div class="progress-heading">
           <span id="progressText"></span
           ><button id="overviewButton" class="text-button">Checklist overview</button>
@@ -309,6 +291,10 @@
         <div class="save-status">
           <span class="saved-dot"></span><span id="saveStatus">Draft on this phone</span>
         </div>
+        <details class="advanced-walkthrough">
+          <summary id="walkthroughSummary">Optional: dictate across several checks at once</summary>
+          <section id="walkthrough" class="walkthrough capture-card"></section>
+        </details>
         <footer class="inspection-footer">
           <button id="exportDraft" class="text-button">Export draft</button
           ><button id="reportButton" class="text-button">View report</button
@@ -317,10 +303,6 @@
             Delete inspection &amp; start fresh
           </button>
         </footer>
-        <details class="advanced-walkthrough">
-          <summary id="walkthroughSummary">Optional: dictate across several checks at once</summary>
-          <section id="walkthrough" class="walkthrough capture-card"></section>
-        </details>
         <div class="bottom-actions">
           <p id="actionHint" role="status"></p>
           <button id="previous" class="button secondary" aria-label="Previous checklist item">
