@@ -1,0 +1,208 @@
+{
+  "schemaVersion": 1,
+  "machine": {
+    "id": "car-demo",
+    "name": "Passenger car validation demo",
+    "assetId": "CAR-DEMO",
+    "type": "Passenger car",
+    "vehicleKind": "car",
+    "captureMode": "continuous",
+    "sourceDocument": "Car model-validation checklist",
+    "sourceSafetyNote": "This demo does not certify roadworthiness. Do not drive when a tire, brake, steering, fuel, warning-light or other safety concern is reported or unresolved.",
+    "sourceStatusPolicy": "The operator remains responsible for the physical inspection. AI suggestions cannot verify hidden damage, mechanical performance or safe operation.",
+    "items": [
+      {
+        "id": "car-identity",
+        "title": "Vehicle identity",
+        "section": "Inspection details",
+        "type": "administrative",
+        "components": ["registration plate", "license plate", "make", "model", "vehicle identity"],
+        "prompt": "State the registration plate, make, model and approximate year if known."
+      },
+      {
+        "id": "car-inspector",
+        "title": "Inspector name",
+        "section": "Inspection details",
+        "type": "administrative",
+        "components": ["inspector name", "operator name"],
+        "prompt": "State the inspector name."
+      },
+      {
+        "id": "car-body-panels",
+        "title": "Body panels and exterior damage",
+        "section": "Exterior",
+        "components": ["body panel", "bumper", "hood", "bonnet", "door", "fender", "dent", "scratch", "rust"],
+        "prompt": "Walk around the body and report dents, cracks, corrosion, loose panels or sharp damage with the exact location."
+      },
+      {
+        "id": "car-windshield",
+        "title": "Windshield and windows",
+        "section": "Exterior",
+        "critical": true,
+        "components": ["windshield", "windscreen", "window", "glass", "crack", "chip"],
+        "prompt": "Inspect the windshield and windows for cracks, chips, obstruction and secure condition."
+      },
+      {
+        "id": "car-mirrors",
+        "title": "Mirrors",
+        "section": "Exterior",
+        "components": ["left mirror", "right mirror", "rear view mirror", "side mirror"],
+        "prompt": "Inspect all fitted mirrors for damage, visibility and secure mounting."
+      },
+      {
+        "id": "car-front-tires",
+        "title": "Front tires",
+        "section": "Tires & wheels",
+        "critical": true,
+        "components": ["left front tire", "right front tire", "front tyre", "front tire", "sidewall", "tread"],
+        "prompt": "Show both front tires and report tread, cuts, bulges, visible underinflation and damage by side."
+      },
+      {
+        "id": "car-rear-tires",
+        "title": "Rear tires",
+        "section": "Tires & wheels",
+        "critical": true,
+        "components": ["left rear tire", "right rear tire", "rear tyre", "rear tire", "sidewall", "tread"],
+        "prompt": "Show both rear tires and report tread, cuts, bulges, visible underinflation and damage by side."
+      },
+      {
+        "id": "car-wheels-lugs",
+        "title": "Wheels and lug nuts",
+        "section": "Tires & wheels",
+        "critical": true,
+        "components": ["wheel", "rim", "lug nut", "wheel nut", "hub"],
+        "prompt": "Inspect visible rims, hubs and wheel nuts for damage, looseness or missing parts."
+      },
+      {
+        "id": "car-exterior-lights",
+        "title": "Exterior lights and lenses",
+        "section": "Lights & visibility",
+        "critical": true,
+        "components": ["headlight", "tail light", "brake light", "indicator", "turn signal", "fog light", "lens"],
+        "prompt": "Show visible light units and lenses; state any crack or damage. Describe functional light tests separately."
+      },
+      {
+        "id": "car-wipers-washers",
+        "title": "Wipers and washers",
+        "section": "Lights & visibility",
+        "type": "functional",
+        "critical": true,
+        "photoRequired": false,
+        "components": ["windshield wiper", "windscreen wiper", "washer", "wiper blade"],
+        "prompt": "Operate the wipers and washers while parked and report clearing, blade condition and fluid delivery."
+      },
+      {
+        "id": "car-visible-leaks",
+        "title": "Visible leaks beneath vehicle",
+        "section": "Engine bay & fluids",
+        "critical": true,
+        "components": ["oil leak", "coolant leak", "fuel leak", "fluid leak", "wet spot", "under car"],
+        "prompt": "Inspect beneath and around the parked vehicle for fresh fluid, drips or suspicious wet areas."
+      },
+      {
+        "id": "car-engine-oil",
+        "title": "Engine oil level and condition",
+        "section": "Engine bay & fluids",
+        "critical": true,
+        "components": ["engine oil", "dipstick", "oil level", "oil filler cap"],
+        "prompt": "Using the vehicle's specified method, state the oil reading and report visible leakage or contamination."
+      },
+      {
+        "id": "car-coolant",
+        "title": "Coolant level and visible hoses",
+        "section": "Engine bay & fluids",
+        "critical": true,
+        "components": ["coolant", "coolant reservoir", "radiator", "radiator hose"],
+        "prompt": "When safe and cool, inspect the reservoir and accessible hoses for level, leakage or damage."
+      },
+      {
+        "id": "car-brake-fluid",
+        "title": "Brake fluid reservoir",
+        "section": "Engine bay & fluids",
+        "critical": true,
+        "components": ["brake fluid", "brake reservoir", "master cylinder"],
+        "prompt": "Inspect the accessible brake-fluid reservoir for visible level and leakage without opening a sealed system."
+      },
+      {
+        "id": "car-battery-wiring",
+        "title": "Battery and visible wiring",
+        "section": "Engine bay & fluids",
+        "components": ["battery", "battery terminal", "battery cable", "wiring", "connector", "corrosion"],
+        "prompt": "Inspect accessible battery terminals and wiring for damage, looseness, corrosion or leakage."
+      },
+      {
+        "id": "car-brakes",
+        "title": "Brake pedal response",
+        "section": "Cabin & controls",
+        "type": "functional",
+        "critical": true,
+        "photoRequired": false,
+        "components": ["brake pedal", "service brake", "brakes", "spongy brake"],
+        "prompt": "With the vehicle stationary, state whether the brake pedal feels firm and behaves normally."
+      },
+      {
+        "id": "car-steering",
+        "title": "Steering response",
+        "section": "Cabin & controls",
+        "type": "functional",
+        "critical": true,
+        "photoRequired": false,
+        "components": ["steering wheel", "steering", "steering play"],
+        "prompt": "While stationary and using the approved procedure, report excessive play, binding or unusual response."
+      },
+      {
+        "id": "car-seatbelts",
+        "title": "Seats and seat belts",
+        "section": "Cabin & controls",
+        "critical": true,
+        "components": ["seat belt", "seatbelt", "buckle", "seat", "head restraint"],
+        "prompt": "Inspect fitted seat belts, buckles, seats and head restraints for damage and secure operation."
+      },
+      {
+        "id": "car-horn",
+        "title": "Horn",
+        "section": "Cabin & controls",
+        "type": "functional",
+        "critical": true,
+        "photoRequired": false,
+        "components": ["horn"],
+        "prompt": "Operate the horn briefly while parked and state whether it sounds normally."
+      },
+      {
+        "id": "car-dashboard-warnings",
+        "title": "Dashboard warnings and gauges",
+        "section": "Cabin & controls",
+        "critical": true,
+        "components": ["dashboard", "warning light", "warning lamp", "check engine", "gauge", "instrument cluster"],
+        "prompt": "Show the instrument cluster and report illuminated warning lamps, abnormal gauges or unreadable displays."
+      },
+      {
+        "id": "car-parking-brake",
+        "title": "Parking brake",
+        "section": "Cabin & controls",
+        "type": "functional",
+        "critical": true,
+        "photoRequired": false,
+        "components": ["parking brake", "hand brake", "handbrake", "park brake"],
+        "prompt": "Apply and release the parking brake while stationary and state whether it holds and releases normally."
+      },
+      {
+        "id": "car-exhaust",
+        "title": "Exhaust and unusual smoke",
+        "section": "Final observations",
+        "critical": true,
+        "components": ["exhaust", "tailpipe", "smoke", "exhaust leak", "muffler"],
+        "prompt": "Inspect accessible exhaust components and report damage, loose parts, unusual smoke or suspected leakage."
+      },
+      {
+        "id": "car-final-concerns",
+        "title": "Final unresolved concerns",
+        "section": "Final observations",
+        "type": "administrative",
+        "photoRequired": false,
+        "components": ["final concern", "unresolved concern", "mechanic review", "not checked"],
+        "prompt": "Summarize unresolved concerns, items not checked and evidence needing qualified review."
+      }
+    ]
+  }
+}

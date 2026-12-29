@@ -1,0 +1,13 @@
+.env
+node_modules/
+*.log
+.venv/
+models/
+data/
+__pycache__/
+*.pyc
+.phone-tunnel-policy.json
+/backups/
+/capture-preview.png
+/preview.png
+/test-machine-qr.gif

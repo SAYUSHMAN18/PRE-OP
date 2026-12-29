@@ -1,0 +1,6 @@
+public/jsQR.js
+public/qrcode.js
+backups/
+.venv/
+data/
+models/
