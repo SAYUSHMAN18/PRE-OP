@@ -7,6 +7,7 @@ unresolved text remains in the review queue, never silently discarded.
 import re
 import hashlib
 from difflib import SequenceMatcher
+from guided_inspection import guided_summary
 
 VERSION = "local-context-routing-v2"
 SEVERITIES = {"minor": 0.25, "moderate": 0.5, "major": 0.75, "critical": 1.0}
@@ -1154,6 +1155,7 @@ def report(machine, session, policy):
     ]
     pending += [note for note in notes if note_needs_mapping(note)]
     complete = len(reviewed) == len(required) and not pending
+    guide = guided_summary(machine, session)
     confirmed_ok = [
         i
         for i in required
@@ -1280,6 +1282,10 @@ def report(machine, session, policy):
             "score or operating clearance."
         ),
         "complete": complete,
+        "certificationReady": complete
+        and (
+            not guide or all(stage["status"] != "pending" for stage in guide["stages"])
+        ),
         "required": len(required),
         "observed": len(observed),
         "reviewed": len(reviewed),
@@ -1287,6 +1293,7 @@ def report(machine, session, policy):
         "pendingStatements": len(pending),
         "statusCounts": status_counts,
         "faults": faults,
+        "guided": guide,
         "criticalFlags": critical_flags,
         "readoutItems": readout_items,
         "verbalSummaryText": "\n".join(readout_lines),

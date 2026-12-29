@@ -1,23 +1,28 @@
 // Align a still with words spoken near its capture time, not a manually selected checklist row.
-export function narrationNearFrame(frame, videos) {
+export function narrationNearFrame(frame, sources) {
   const captured = Date.parse(frame.capturedAt);
   if (!Number.isFinite(captured)) return '';
-  const video = videos.find((clip) => {
+  const near = [];
+  for (const clip of sources) {
+    if (clip.editedAt) continue;
     const start = Date.parse(clip.capturedAt);
-    return (
-      Number.isFinite(start) &&
-      captured >= start &&
-      captured <= start + clip.durationSeconds * 1000 + 1500
-    );
-  });
-  if (!video) return '';
-  const offset = (captured - Date.parse(video.capturedAt)) / 1000;
-  const nearby = (video.segments || [])
-    .filter((segment) => segment.start <= offset + 7 && segment.end >= offset - 7)
-    .map((segment) => segment.text)
+    if (!Number.isFinite(start)) continue;
+    const offset = (captured - start) / 1000;
+    for (const segment of clip.segments || []) {
+      if (segment.start > offset + 7 || segment.end < offset - 7 || !segment.text?.trim()) continue;
+      near.push({
+        time: start + segment.start * 1000,
+        distance: Math.max(0, segment.start - offset, offset - segment.end),
+        text: segment.text.trim(),
+      });
+    }
+  }
+  const selected = near.some((segment) => segment.distance <= 1.5)
+    ? near.filter((segment) => segment.distance <= 1.5)
+    : near.sort((a, b) => a.distance - b.distance).slice(0, 1);
+  return [...new Set(selected.sort((a, b) => a.time - b.time).map((segment) => segment.text))]
     .join(' ')
-    .trim();
-  return nearby.slice(0, 1000);
+    .slice(0, 1000);
 }
 
 export function bikeReviewCounts(snapshots) {
@@ -25,7 +30,10 @@ export function bikeReviewCounts(snapshots) {
     total: snapshots.length,
     reviewed: snapshots.filter((frame) => frame.analysis).length,
     assigned: snapshots.filter(
-      (frame) => frame.analysis?.checklistItemId && frame.analysis.adequate !== false,
+      (frame) =>
+        frame.analysis?.checklistItemId &&
+        frame.analysis.adequate !== false &&
+        (!frame.timedForItemId || frame.timedForItemId === frame.analysis.checklistItemId),
     ).length,
     concerns: snapshots.filter(
       (frame) => frame.analysis?.possibleFault || frame.analysis?.unresolvedConcern,

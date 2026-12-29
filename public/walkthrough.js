@@ -1,6 +1,7 @@
 import { VoiceCapture } from './voice.js';
 import { checklistPresentation } from './checklist-presentation.js';
 import { machineProfile, routeCoverage } from './fleet-profile.js';
+import { activeStage, InspectionGuide } from './inspection-guide.js';
 import { readVideo, removeVideo, retainVideo, uploadVideo, videoUrl } from './video-evidence.js';
 import {
   narrationNearFrame,
@@ -247,6 +248,7 @@ export class Walkthrough {
           Start voice + camera together. Keep the camera on the part you are describing and name the
           section/check as you move: “Front tire has a cut. Engine oil is low.”
         </p>
+        <section id="walkGuide" class="walk-part-guide inspection-guide" hidden aria-label="Loader capture stages"></section>
         <label for="walkSection">Section context</label>
         <select id="walkSection"></select>
         <div id="walkPartGuide" class="walk-part-guide hidden">
@@ -280,8 +282,7 @@ export class Walkthrough {
         <details class="capture-settings"><summary>Microphone settings</summary>
           <label for="walkMicMode">Microphone processing</label>
           <select id="walkMicMode"><option value="processed">Browser noise reduction</option><option value="raw">Unprocessed microphone (compare in testing)</option></select>
-          <label for="walkLanguage">Speech language</label>
-          <select id="walkLanguage"><option value="en">English</option><option value="auto">Automatic / multilingual (requires installed model)</option></select>
+          <p class="small muted">Dictation language is English.</p>
           <p class="small muted">Connect a headset before starting. Compare both processing modes before choosing a default.</p>
         </details>
         <p id="walkQuality" class="small" role="status"></p>
@@ -401,7 +402,8 @@ export class Walkthrough {
           inspectionId: session.id,
           batchId: this.state().batchId,
           wholeInspection: true,
-          language: this.el('walkLanguage').value,
+          language: 'en',
+          guidedStageId: session.guided?.stageId,
         };
       },
       getAudioConstraints: () => this.audioConstraints(),
@@ -455,11 +457,13 @@ export class Walkthrough {
           .slice(-12000);
         this.o.cameraText(result.text);
         this.renderDashboard();
+        this.previewSpeechMapping(result, binding);
       },
       onClip: (clip, binding) => {
         if (!this.matches(binding)) return;
         clip.id = crypto.randomUUID();
         clip.batchId = binding.batchId;
+        if (binding.guidedStageId) clip.guidedStageId = binding.guidedStageId;
         this.state().audioClips.push(clip);
         this.renderRecordings();
         this.o.save();
@@ -467,6 +471,19 @@ export class Walkthrough {
       onTranscript: (result, clip, binding) => this.receiveTranscript(result, clip, binding),
     });
     this.el('walkRecord').onclick = () => {
+      const { machine, session } = this.o.context();
+      if (
+        machine.guidedPlan &&
+        !session.guided?.identity &&
+        !this.sessionRecording &&
+        !this.recording
+      ) {
+        this.el('walkGuide').scrollIntoView({ block: 'nearest' });
+        this.o.error(
+          'Confirm operator name, designation and asset before starting the guided capture.',
+        );
+        return;
+      }
       if (this.sessionRecording || this.recording) {
         if (this.isBike()) this.state().reviewRequested = true;
         this.stop();
@@ -716,6 +733,108 @@ export class Walkthrough {
     if (clip.transcriptApplied && !this.isBike() && !clipNeedsReview(clip)) await this.map(true);
     else this.o.error(clip.reviewReason);
   }
+  async previewSpeechMapping(result, binding) {
+    const { session } = this.o.context();
+    if (!session.guided || this.previewBusy) return;
+    const segments = result.segments || [];
+    // The trailing segment can still change as the live buffer grows.
+    const earlierSpeech = segments.slice(0, -1).filter((segment) => !segment.requiresReview);
+    const text = earlierSpeech
+      .map((segment) => segment.text)
+      .join(' ')
+      .trim();
+    const excerpt = text.slice(-1000);
+    if (!excerpt || excerpt === this.previewText || Date.now() - (this.previewAt || 0) < 4000)
+      return;
+    this.previewAt = Date.now();
+    this.previewText = excerpt;
+    this.previewBusy = true;
+    try {
+      const response = await this.o.api('/api/route-observations', {
+        machineId: binding.machineId,
+        text: excerpt,
+      });
+      if (!this.matches(binding) || !this.recording || this.liveDraftText !== result.text) return;
+      const named = [
+        ...new Set(response.observations.filter((row) => row.itemId).map((row) => row.title)),
+      ];
+      if (named.length)
+        this.el('walkQuality').textContent =
+          `Provisional checklist matches · ${named.slice(-3).join(', ')}`;
+    } catch {
+      // Local preview is advisory. Recording and final evidence review continue.
+    } finally {
+      this.previewBusy = false;
+    }
+  }
+
+  async addTimedFaultStills(observations) {
+    const { machine, session } = this.o.context();
+    const w = this.state();
+    const attempted = new Set();
+    for (const observation of observations) {
+      const firstWord = observation.words?.[0]?.start;
+      const lastWord = observation.words?.at(-1)?.end;
+      if (
+        !observation.itemId ||
+        !observation.reportedIssue ||
+        !Number.isFinite(firstWord) ||
+        !Number.isFinite(lastWord)
+      )
+        continue;
+      const time = Date.parse(observation.audioCapturedAt) + lastWord * 1000;
+      if (
+        !Number.isFinite(time) ||
+        w.videoSnapshots.some(
+          (frame) =>
+            Math.abs(Date.parse(frame.capturedAt) - time) <= 1500 &&
+            !frame.captureWarning &&
+            (!frame.timedForItemId || frame.timedForItemId === observation.itemId),
+        ) ||
+        w.videoSnapshots.some(
+          (frame) =>
+            frame.timedForItemId === observation.itemId &&
+            frame.timedQuote === observation.text &&
+            Math.abs(Date.parse(frame.capturedAt) - time) <= 2500,
+        )
+      )
+        continue;
+      const video = w.videos.find((clip) => {
+        const starts = Date.parse(clip.capturedAt);
+        return clip.uploaded && time >= starts && time < starts + clip.durationSeconds * 1000;
+      });
+      if (!video) continue;
+      const key = `${video.id}:${observation.itemId}`;
+      if (attempted.has(key) || attempted.size >= 8) continue;
+      attempted.add(key);
+      try {
+        const start = Date.parse(video.capturedAt);
+        const still = await this.o.api('/api/video/timed-still', {
+          inspectionId: session.id,
+          recordingId: video.id,
+          // Operators commonly finish pointing the camera just after naming a fault.
+          seconds: Math.min((time - start) / 1000 + 0.65, video.durationSeconds),
+        });
+        if (!still.found) continue;
+        const videoElapsed =
+          video.elapsedSeconds ?? (start - Date.parse(w.videos[0].capturedAt)) / 1000;
+        w.videoSnapshots.push({
+          id: crypto.randomUUID(),
+          machineId: machine.id,
+          inspectionId: session.id,
+          recordingId: video.id,
+          image: still.image,
+          elapsedSeconds: Math.max(0, Math.round(videoElapsed + still.seconds)),
+          capturedAt: new Date(start + still.seconds * 1000).toISOString(),
+          timedForItemId: observation.itemId,
+          timedQuote: observation.text,
+        });
+        this.o.save();
+      } catch {
+        // Auto-stills supplement the original recording and operator’s photos.
+      }
+    }
+  }
   newNote() {
     if (this.controlsLocked()) return false;
     const w = this.state();
@@ -788,7 +907,6 @@ export class Walkthrough {
     this.el('walkPhoto').disabled = this.o.photoBusy() || (this.isBike() && !this.videoStream);
     this.el('walkPhotoItem').disabled = this.o.photoBusy();
     this.el('walkMicMode').disabled = active;
-    this.el('walkLanguage').disabled = active;
     this.el('walkAcceptTranscript').disabled = active;
     if (this.isBike()) {
       const evidence = this.state();
@@ -829,9 +947,17 @@ export class Walkthrough {
     ++this.epoch;
     ++this.requestNo;
     clearTimeout(this.routeTimer);
+    this.previewText = '';
     const { machine } = this.o.context(),
       profile = machineProfile(machine),
       w = this.state();
+    this.guide ||= new InspectionGuide(
+      this.el('walkGuide'),
+      this.o.context,
+      this.o.checkpoint,
+      this.o.error,
+    );
+    this.guide.render();
     this.stopVideo(false);
     this.el('walkSection').innerHTML =
       '<option value="">Auto — say the section when needed</option>' +
@@ -897,8 +1023,15 @@ export class Walkthrough {
         : '';
       this.updateControls();
     }
-    if (this.isBike())
-      for (const video of w.videos.filter((v) => !v.uploaded)) this.retryVideo(video.id);
+    if (this.isBike()) this.retryPendingVideos();
+  }
+  async retryPendingVideos() {
+    if (!navigator.onLine || !this.o.context().session || this.bikeReviewBusy) return;
+    const inspectionId = this.o.context().session.id;
+    for (const video of this.state().videos.filter((video) => !video.uploaded)) {
+      if (!navigator.onLine || this.o.context().session?.id !== inspectionId) return;
+      await this.retryVideo(video.id);
+    }
   }
   scheduleRoute() {
     clearTimeout(this.routeTimer);
@@ -1201,7 +1334,8 @@ export class Walkthrough {
     ].find((type) => MediaRecorder.isTypeSupported(type));
     const recorder = new MediaRecorder(this.videoStream, {
       ...(preferred ? { mimeType: preferred } : {}),
-      videoBitsPerSecond: 350000,
+      // At 120 seconds this targets about 24 MB, below the 32 MiB segment limit.
+      videoBitsPerSecond: 1500000,
       audioBitsPerSecond: 64000,
     });
     const chunks = [];
@@ -1258,6 +1392,7 @@ export class Walkthrough {
     const video = {
       id: crypto.randomUUID(),
       capturedAt,
+      elapsedSeconds: Math.max(0, (Date.parse(capturedAt) - this.videoStartedAt) / 1000),
       durationSeconds,
       bytes: blob.size,
       mimeType: blob.type,
@@ -1362,8 +1497,8 @@ export class Walkthrough {
         const stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: 'environment' },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
+            width: { ideal: this.isBike() ? 1920 : 1280 },
+            height: { ideal: this.isBike() ? 1080 : 720 },
             frameRate: { ideal: this.isBike() ? 15 : 30 },
           },
           audio: this.isBike() ? this.audioConstraints() : false,
@@ -1454,6 +1589,11 @@ export class Walkthrough {
         ? [...w.observations].reverse().find((row) => row.itemId && !row.dismissed)
         : null;
       const activeId = this.isBike() ? null : latest?.itemId;
+      const guided = context.session?.guided;
+      const guidedStage =
+        guided &&
+        !guided.checkpoints[guided.stageId] &&
+        activeStage(context.machine.guidedPlan, guided);
       const frame = {
         id: crypto.randomUUID(),
         image: canvas.toDataURL('image/jpeg', 0.8),
@@ -1461,6 +1601,7 @@ export class Walkthrough {
           ? { machineId: context.machine.id, inspectionId: context.session.id }
           : {}),
         captureWarning: warning,
+        ...(guidedStage ? { guidedStageId: guidedStage.id } : {}),
         capturedAt: new Date().toISOString(),
         elapsedSeconds: Math.floor((Date.now() - this.videoStartedAt) / 1000),
         transcript: w.text.slice(-1200),
@@ -1469,6 +1610,7 @@ export class Walkthrough {
         suggestedStatement: latest?.text || '',
       };
       w.videoSnapshots.push(frame);
+      this.guide?.render();
       this.renderSnapshots();
       this.o.save();
       this.el('walkCaptureStatus').textContent =
@@ -1662,7 +1804,8 @@ export class Walkthrough {
             inspectionId: session.id,
             audio: clip.pcmAudio || clip.audio,
             wholeInspection: true,
-            language: this.el('walkLanguage').value,
+            language: 'en',
+            guidedStageId: clip.guidedStageId,
           });
           if (clip.text && clip.text !== result.text)
             (clip.asrHistory ||= []).push({
@@ -1700,7 +1843,7 @@ export class Walkthrough {
             machineId: machine.id,
             inspectionId: session.id,
             recordingId: video.id,
-            language: this.el('walkLanguage').value,
+            language: 'en',
           });
         } catch (error) {
           video.transcriptWarning = error.message;
@@ -1784,9 +1927,12 @@ export class Walkthrough {
       w.mappedSection = '';
       w.textEdited = false;
       w.operatorTranscript = correctedTranscript;
+      await this.addTimedFaultStills(observations);
       const frames = w.videoSnapshots;
       for (const frame of frames) {
-        const narration = correctedTranscript ? '' : narrationNearFrame(frame, sources);
+        const narration = correctedTranscript
+          ? ''
+          : frame.timedQuote || narrationNearFrame(frame, sources);
         if (
           frame.analysisNarration !== narration ||
           frame.analysisMachine !== machine.id ||
@@ -1844,6 +1990,12 @@ export class Walkthrough {
       }
       for (const frame of frames) {
         const analysis = frame.analysis;
+        if (frame.timedForItemId && analysis && analysis.checklistItemId !== frame.timedForItemId) {
+          frame.applyError =
+            'Timed still shows a different or uncertain component. Take a close-up of the reported part.';
+          continue;
+        }
+        if (frame.timedForItemId && analysis) delete frame.applyError;
         if (analysis?.checklistItemId && analysis.adequate) {
           frame.suggestedItemId = analysis.checklistItemId;
           const exists = session.entries[analysis.checklistItemId];
@@ -1855,7 +2007,10 @@ export class Walkthrough {
       this.pipelineStage('validation');
       for (const item of machine.items) {
         const related = frames.filter(
-          (frame) => frame.analysis?.checklistItemId === item.id && frame.analysis.adequate,
+          (frame) =>
+            frame.analysis?.checklistItemId === item.id &&
+            frame.analysis.adequate &&
+            (!frame.timedForItemId || frame.timedForItemId === item.id),
         );
         if (!related.length) continue;
         const entry = (session.entries[item.id] ||= {
@@ -1905,13 +2060,16 @@ export class Walkthrough {
         (entry) => entry.evidenceConflict,
       ).length;
       const comparisonWarnings = frames.filter((frame) => frame.analysis?.validationWarning);
+      const timedMismatches = frames.filter(
+        (frame) => frame.timedForItemId && frame.analysis && frame.applyError,
+      ).length;
       w.reviewSummary = {
         status:
           imageErrors.length || comparisonWarnings.length || pendingVideoUploads.length
             ? 'incomplete'
             : !counts.assigned
               ? 'needs_evidence'
-              : speechNeedsReview || unmappedStatements || evidenceConflicts
+              : speechNeedsReview || unmappedStatements || evidenceConflicts || timedMismatches
                 ? 'needs_review'
                 : 'complete',
         message: imageErrors.length
@@ -1928,7 +2086,9 @@ export class Walkthrough {
                     ? 'Evidence processed. Assign or dismiss the remaining spoken statements.'
                     : evidenceConflicts
                       ? 'Speech and photos disagree. Open the flagged checks to review the evidence.'
-                      : 'Captured evidence processed. Unseen components remain unknown.',
+                      : timedMismatches
+                        ? 'A timed still could not be linked to the stated component. Capture a clear close-up.'
+                        : 'Captured evidence processed. Unseen components remain unknown.',
         error: imageErrors.join(' '),
         framesReviewed: counts.reviewed,
         totalFrames: counts.total,
@@ -1938,6 +2098,7 @@ export class Walkthrough {
         unmappedStatements,
         evidenceConflicts,
         comparisonWarnings: comparisonWarnings.length,
+        timedMismatches,
         okCandidates: Object.values(session.entries).filter(
           (entry) => entry.evidenceDisposition === 'ok' && !entry.reportedIssue,
         ).length,

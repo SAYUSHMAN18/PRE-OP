@@ -57,13 +57,34 @@ export async function uploadVideo(inspectionId, recordingId, blob, context = {})
   const suffix = context.machineId
     ? `&machine=${encodeURIComponent(context.machineId)}&resetVersion=${context.resetVersion || 0}`
     : '';
-  const response = await fetch(videoUrl(inspectionId, recordingId) + suffix, {
-    method: 'POST',
-    headers: { 'Content-Type': blob.type.split(';')[0] },
-    body: blob,
-    signal: AbortSignal.timeout(90000),
-  });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || 'Video upload failed.');
-  return result;
+  const url = videoUrl(inspectionId, recordingId) + suffix;
+  const mime = blob.type.split(';')[0];
+  const chunkSize = 2 * 1024 * 1024;
+  let offset = 0;
+  for (;;) {
+    const chunked = Boolean(context.machineId) && blob.size > chunkSize;
+    const end = chunked ? Math.min(offset + chunkSize, blob.size) : blob.size;
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': mime,
+        ...(chunked ? { 'Content-Range': `bytes ${offset}-${end - 1}/${blob.size}` } : {}),
+      },
+      body: chunked ? blob.slice(offset, end) : blob,
+      signal: AbortSignal.timeout(90000),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Video upload failed.');
+    if (result.saved) return result;
+    if (
+      !chunked ||
+      !Number.isInteger(result.received) ||
+      result.received < end ||
+      result.received >= blob.size ||
+      result.received % chunkSize !== 0
+    ) {
+      throw new Error('Invalid video upload progress. Retry from the saved recording.');
+    }
+    offset = result.received;
+  }
 }

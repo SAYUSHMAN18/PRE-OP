@@ -40,6 +40,8 @@ from evidence_quality import (
     unquoted_text,
 )
 from inference_runtime import CapacityError, InferenceRuntime, RequestMetrics
+from guided_inspection import plan_for, validate_guide
+from timed_evidence import pick_still
 from inspection import (
     route as route_observations,
     report as inspection_report,
@@ -54,8 +56,9 @@ from inspection import (
 ROOT = Path(__file__).resolve().parent
 MAX_BODY = 96 * 1024 * 1024
 MAX_VIDEO_SEGMENT = 32 * 1024 * 1024
+VIDEO_CHUNK_SIZE = 2 * 1024 * 1024
 RESULTS = {"supports", "mismatch", "unable_to_verify"}
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
 
 
 def runtime_root():
@@ -323,14 +326,33 @@ def transcription_prompt(item):
     return f"{item['section']}: {item['title']}."[:120]
 
 
+def stage_hotwords(machine, body):
+    if not body.get("wholeInspection"):
+        return ""
+    plan = machine.get("guidedPlan") or {}
+    stage = next(
+        (
+            stage
+            for stage in plan.get("stages", [])
+            if stage["id"] == body.get("guidedStageId")
+        ),
+        None,
+    )
+    if not stage or stage["id"] == "identity":
+        return ""
+    titles = [
+        item["title"] for item in machine["items"] if item["id"] in stage["itemIds"]
+    ]
+    hints = ", ".join(titles)
+    return hints if len(hints) <= 240 else hints[:240].rsplit(", ", 1)[0]
+
+
 class LocalTranscriber:
     def __init__(self, root):
         self.root = root
         self.model = None
         self.lock = threading.Lock()
         self.model_name = os.environ.get("WHISPER_MODEL", "small.en")
-        self.multilingual_name = os.environ.get("WHISPER_MULTILINGUAL_MODEL", "small")
-        self.multilingual_model = None
         self.model_artifacts = {}
 
     def available(self):
@@ -366,7 +388,9 @@ class LocalTranscriber:
         except Exception:
             return False
 
-    def transcribe(self, raw, language="en", partial=False, prompt=None):
+    def transcribe(self, raw, language="en", partial=False, prompt=None, hotwords=None):
+        if language != "en":
+            raise AppError("Inspection dictation supports English only.")
         if not self.available():
             raise AppError(
                 "Python transcription is not installed. Run setup.ps1 first.", 503
@@ -405,10 +429,9 @@ class LocalTranscriber:
             raise AppError(
                 "Final transcription is running; live preview will catch up.", 429
             )
-        multilingual = language != "en" and self.model_name.endswith(".en")
-        model_name = self.multilingual_name if multilingual else self.model_name
+        model_name = self.model_name
         with self.lock:
-            model = self.multilingual_model if multilingual else self.model
+            model = self.model
             if model is None:
                 try:
                     from faster_whisper.utils import download_model
@@ -420,11 +443,7 @@ class LocalTranscriber:
                             model_name,
                             cache_dir=str(self.root / "models"),
                             local_files_only=True,
-                            revision=(
-                                os.environ.get("WHISPER_REVISION")
-                                if not multilingual
-                                else os.environ.get("WHISPER_MULTILINGUAL_REVISION")
-                            ),
+                            revision=os.environ.get("WHISPER_REVISION"),
                         )
                     )
                     self.model_artifacts[model_name] = Path(model_path).name
@@ -436,23 +455,21 @@ class LocalTranscriber:
                         local_files_only=True,
                         cpu_threads=min(os.cpu_count() or 2, 4),
                     )
-                    if multilingual:
-                        self.multilingual_model = model
-                    else:
-                        self.model = model
+                    self.model = model
                 except Exception:
                     raise AppError(
-                        f"Speech model {model_name} is not installed or could not load. Prepare that model before using this language.",
+                        f"Speech model {model_name} is not installed or could not load. Prepare the configured model.",
                         503,
                     )
             try:
                 segments, info = model.transcribe(
                     samples,
-                    language=language or None,
+                    language="en",
                     beam_size=1 if partial else 5,
                     vad_filter=True,
                     condition_on_previous_text=False,
                     initial_prompt=prompt,
+                    **({"hotwords": hotwords} if hotwords else {}),
                     temperature=[0.0, 0.2, 0.4],
                     no_speech_threshold=0.6,
                     log_prob_threshold=-1.0,
@@ -509,6 +526,10 @@ class LocalTranscriber:
                     "start": round(float(getattr(segment, "start", 0)), 2),
                     "end": round(float(getattr(segment, "end", seconds)), 2),
                     "text": segment.text.strip(),
+                    "requiresReview": any(
+                        word.probability < 0.65 or PROTECTED.search(word.word)
+                        for word in getattr(segment, "words", None) or []
+                    ),
                 }
                 for segment in segments
                 if segment.text.strip() and segment.no_speech_prob < 0.8
@@ -530,6 +551,7 @@ class LocalTranscriber:
             ),
             "policyVersion": ASR_POLICY,
             "promptUsed": prompt or "",
+            "hotwordsUsed": hotwords or "",
             "modelVersion": model_name,
             "modelArtifact": self.model_artifacts.get(model_name),
             "durationSeconds": round(seconds, 2),
@@ -1696,6 +1718,21 @@ class SessionStore:
             ).fetchone()
         return json.loads(row[0]) if row else None
 
+    def guidance_receipt(self, record):
+        with closing(self.connect()) as conn:
+            saved = conn.execute(
+                "SELECT payload FROM inspections WHERE id=? AND machine_id=?",
+                (record["id"], record["machineId"]),
+            ).fetchone()
+        prior = json.loads(saved[0]) if saved else {}
+        expected = (record.get("guided") or {}).get("identity")
+        if expected and expected == (prior.get("guided") or {}).get("identity"):
+            return (
+                (prior.get("computedReport", {}).get("guided") or {}).get("identity")
+                or {}
+            ).get("recordedBy")
+        return None
+
     def save(self, session, actor="local-operator"):
         now = utc_now()
         with closing(self.connect()) as conn, conn:
@@ -1721,6 +1758,19 @@ class SessionStore:
             prior = json.loads(previous[0]) if previous else {}
             if prior and prior["machineId"] != session["machineId"]:
                 raise AppError("Inspection identifier belongs to another machine.", 409)
+            identity = (session.get("computedReport", {}).get("guided") or {}).get(
+                "identity"
+            )
+            if identity:
+                previous_identity = (prior.get("guided") or {}).get("identity")
+                previous_receipt = (
+                    prior.get("computedReport", {}).get("guided") or {}
+                ).get("identity") or {}
+                identity["recordedBy"] = (
+                    previous_receipt.get("recordedBy", actor)
+                    if previous_identity == session["guided"]["identity"]
+                    else actor
+                )
             current_revision = prior.get("serverRevision", 0)
             expected_revision = session.get("serverRevision")
 
@@ -1750,6 +1800,24 @@ class SessionStore:
                     409,
                     {"serverRevision": 0, "code": "revision_conflict"},
                 )
+            prior_guide = prior.get("guided")
+            if prior_guide:
+                guide = session.get("guided")
+                if (
+                    not guide
+                    or (
+                        prior_guide.get("identity")
+                        and prior_guide["identity"] != guide.get("identity")
+                    )
+                    or any(
+                        guide["checkpoints"].get(stage_id) != checkpoint
+                        for stage_id, checkpoint in prior_guide["checkpoints"].items()
+                    )
+                ):
+                    raise AppError(
+                        "Saved identity and stage checkpoints cannot be overwritten.",
+                        409,
+                    )
             session["serverRevision"] = current_revision + 1
             session["serverSavedAt"] = now
             session["_revisionManaged"] = bool(
@@ -1857,6 +1925,9 @@ class Application:
         self.runtime_dir = Path(runtime_dir or runtime_root())
         self.public_origin = configured_public_origin()
         self.definition, self.machines = load_checklists(self.root)
+        for machine in self.machines:
+            if plan := plan_for(machine):
+                machine["guidedPlan"] = plan
         self.key = os.environ.get("GEMINI_API_KEY", "")
         self.model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
         self.transcriber = transcriber or LocalTranscriber(self.runtime_dir)
@@ -1869,6 +1940,7 @@ class Application:
         self.store = SessionStore(Path(data_dir or self.runtime_dir / "data"))
         self.video_directory = Path(data_dir or self.runtime_dir / "data") / "videos"
         self.evidence_lock = threading.RLock()
+        self.timed_frame_slot = threading.BoundedSemaphore(2)
 
     def reset_inspections(self, body, actor="local-operator"):
         if not isinstance(body, dict) or body.get("machineId") not in {
@@ -1924,26 +1996,98 @@ class Application:
         reset_version=None,
     ):
         with self.evidence_lock:
-            if self.store.is_deleted(inspection_id):
-                raise AppError(
-                    "This inspection was deleted. Start a new inspection.", 409
-                )
-            versions = self.store.reset_state()["resetVersions"]
-            if machine_id is not None:
-                if machine_id not in {m["id"] for m in self.machines}:
-                    raise AppError("Unknown video machine.")
-                if type(reset_version) is not int or reset_version != versions.get(
-                    machine_id, 0
-                ):
-                    raise AppError(
-                        "This inspection was reset. Refresh the portal before recording.",
-                        409,
-                    )
-            elif versions:
+            self.validate_video_target(inspection_id, machine_id, reset_version)
+            return self._save_video(inspection_id, recording_id, mime_type, raw)
+
+    def validate_video_target(self, inspection_id, machine_id, reset_version):
+        if self.store.is_deleted(inspection_id):
+            raise AppError("This inspection was deleted. Start a new inspection.", 409)
+        versions = self.store.reset_state()["resetVersions"]
+        if machine_id is None:
+            if versions:
                 raise AppError(
                     "Refresh the portal to upload a new recording after the reset.", 409
                 )
-            return self._save_video(inspection_id, recording_id, mime_type, raw)
+            return
+        if machine_id not in {machine["id"] for machine in self.machines}:
+            raise AppError("Unknown video machine.")
+        if type(reset_version) is not int or reset_version != versions.get(
+            machine_id, 0
+        ):
+            raise AppError(
+                "This inspection was reset. Refresh the portal before recording.", 409
+            )
+
+    def save_video_chunk(
+        self, inspection_id, recording_id, mime, raw, target, content_range
+    ):
+        match = re.fullmatch(
+            r"bytes ([0-9]{1,8})-([0-9]{1,8})/([0-9]{1,8})", content_range
+        )
+        if not match:
+            raise AppError("Invalid video chunk range.")
+        start, end, total = map(int, match.groups())
+        if not (
+            0 <= start <= end < total <= MAX_VIDEO_SEGMENT
+            and start % VIDEO_CHUNK_SIZE == 0
+            and end + 1 == min(start + VIDEO_CHUNK_SIZE, total)
+            and len(raw) == end - start + 1
+        ):
+            raise AppError("Invalid video chunk size.")
+        machine_id, reset_version = target
+        if not machine_id:
+            raise AppError("Provide the machine and reset version for video chunks.")
+        path = self.video_path(inspection_id, recording_id, mime)
+        with self.evidence_lock:
+            self.validate_video_target(inspection_id, machine_id, reset_version)
+            pending = path.with_suffix(
+                path.suffix + f".{machine_id}.{reset_version}.{total}.part"
+            )
+            if path.exists():
+                original = path.read_bytes()
+                if len(original) != total or original[start : end + 1] != raw:
+                    raise AppError("Video ID already contains different evidence.", 409)
+                pending.unlink(missing_ok=True)
+                return {
+                    "saved": True,
+                    "received": total,
+                    "bytes": total,
+                    "sha256": hashlib.sha256(original).hexdigest(),
+                }
+            offset = pending.stat().st_size if pending.exists() else 0
+            if start > offset or (start < offset < end + 1):
+                raise AppError(
+                    "Resume the video from the acknowledged byte.",
+                    409,
+                    {"received": offset},
+                )
+            if start < offset:
+                with pending.open("rb") as stream:
+                    stream.seek(start)
+                    if stream.read(len(raw)) != raw:
+                        raise AppError("Video chunk differs from the saved bytes.", 409)
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with pending.open("ab") as stream:
+                    try:
+                        stream.write(raw)
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    except OSError:
+                        stream.truncate(offset)
+                        raise
+                offset += len(raw)
+            if offset < total:
+                return {"saved": False, "received": offset}
+            try:
+                result = self._save_video(
+                    inspection_id, recording_id, mime, pending.read_bytes()
+                )
+            except AppError:
+                pending.unlink(missing_ok=True)
+                raise
+            pending.unlink()
+            return {**result, "received": total}
 
     def _save_video(self, inspection_id, recording_id, mime_type, raw):
         path = self.video_path(inspection_id, recording_id, mime_type)
@@ -2438,6 +2582,11 @@ class Application:
                 raise AppError(
                     "Review pending recordings before confirming this field."
                 )
+        if "guided" in body:
+            try:
+                validate_guide(machine, body["guided"], body)
+            except ValueError as error:
+                raise AppError(str(error)) from error
         return body
 
     def dispatch(
@@ -2567,6 +2716,11 @@ class Application:
                 raise AppError(
                     "Resolve Draft, unknown and uninspected items before certification."
                 )
+            if (
+                record.get("certifiedAt")
+                and not record["computedReport"]["certificationReady"]
+            ):
+                raise AppError("Finish the guided capture route before certification.")
             record["serverProvenance"] = {
                 "appVersion": APP_VERSION,
                 "checklistVersion": self.definition["version"],
@@ -2675,6 +2829,38 @@ class Application:
                     }
                 )
             return self.verifier.review_frames(machine, prepared)
+        if method == "POST" and pathname == "/api/video/timed-still":
+            if not isinstance(body, dict):
+                raise AppError("Provide the video and spoken timestamp.")
+            seconds = body.get("seconds")
+            if type(seconds) not in (float, int) or not 0 <= seconds <= 180:
+                raise AppError("Invalid spoken timestamp.")
+            if not self.timed_frame_slot.acquire(blocking=False):
+                raise AppError(
+                    "Video frame selection is busy. The existing photos are still available.",
+                    503,
+                )
+            try:
+                raw, _ = self.read_video(
+                    body.get("inspectionId"), body.get("recordingId")
+                )
+                try:
+                    selected = pick_still(raw, seconds)
+                except (ValueError, OSError):
+                    raise AppError(
+                        "This video could not be decoded for a timed still.", 422
+                    )
+            finally:
+                self.timed_frame_slot.release()
+            if not selected:
+                return {"found": False}
+            image, offset = selected
+            return {
+                "found": True,
+                "seconds": offset,
+                "image": "data:image/jpeg;base64,"
+                + base64.b64encode(image).decode("ascii"),
+            }
         if method == "POST" and pathname == "/api/transcribe/video":
             machine = next(
                 (
@@ -2688,19 +2874,11 @@ class Application:
             )
             if not machine:
                 raise AppError("Choose a continuous vehicle inspection.")
-            if body.get("language", "en") not in ("en", "hi", "es", "auto"):
-                raise AppError("Unsupported transcription language.")
+            if body.get("language", "en") != "en":
+                raise AppError("Inspection dictation supports English only.")
             raw, _ = self.read_video(body.get("inspectionId"), body.get("recordingId"))
             try:
-                result = self.transcriber.transcribe(
-                    raw,
-                    (
-                        None
-                        if body.get("language") == "auto"
-                        else body.get("language", "en")
-                    ),
-                    prompt=None,
-                )
+                result = self.transcriber.transcribe(raw, "en", prompt=None)
             except AppError as error:
                 if error.status != 422:
                     raise
@@ -2715,9 +2893,13 @@ class Application:
         if method == "POST" and pathname == "/api/report":
             record = self.validate_session(body)
             machine = next(m for m in self.machines if m["id"] == record["machineId"])
-            return inspection_report(machine, record, self.definition["scorePolicy"])
+            report = inspection_report(machine, record, self.definition["scorePolicy"])
+            if report.get("guided") and report["guided"].get("identity"):
+                if recorded_by := self.store.guidance_receipt(record):
+                    report["guided"]["identity"]["recordedBy"] = recorded_by
+            return report
         if method == "POST" and pathname == "/api/transcribe/live":
-            _, item = self.item(body)
+            machine, item = self.item(body)
             try:
                 uuid.UUID(body.get("recordingId", ""))
             except (ValueError, TypeError, AttributeError):
@@ -2726,23 +2908,25 @@ class Application:
             if type(sequence) is not int or not 1 <= sequence <= 100:
                 raise AppError("Invalid live transcript sequence.")
             language = body.get("language", "en")
-            if language not in ("en", "hi", "es", "auto"):
-                raise AppError("Unsupported transcription language.")
+            if language != "en":
+                raise AppError("Inspection dictation supports English only.")
             _, raw = validate_audio(body.get("audio"))
             if not self.live_slot.acquire(blocking=False):
                 raise AppError(
                     "Live transcription is busy; retry the latest snapshot.", 429
                 )
             try:
+                hints = stage_hotwords(machine, body)
                 result = self.transcriber.transcribe(
                     raw,
-                    None if language == "auto" else language,
+                    language,
                     partial=True,
                     prompt=(
                         None
                         if body.get("wholeInspection")
                         else transcription_prompt(item)
                     ),
+                    **({"hotwords": hints} if hints else {}),
                 )
                 return {
                     **result,
@@ -2753,17 +2937,19 @@ class Application:
             finally:
                 self.live_slot.release()
         if method == "POST" and pathname == "/api/transcribe":
-            _, item = self.item(body)
-            _, raw = validate_audio(body.get("audio"))
+            machine, item = self.item(body)
             language = body.get("language", "en")
-            if language not in ("en", "hi", "es", "auto"):
-                raise AppError("Unsupported transcription language.")
+            if language != "en":
+                raise AppError("Inspection dictation supports English only.")
+            _, raw = validate_audio(body.get("audio"))
+            hints = stage_hotwords(machine, body)
             return self.transcriber.transcribe(
                 raw,
-                None if language == "auto" else language,
+                language,
                 prompt=(
                     None if body.get("wholeInspection") else transcription_prompt(item)
                 ),
+                **({"hotwords": hints} if hints else {}),
             )
         if method == "POST" and pathname == "/api/read-aloud":
             _, item = self.item(body)
@@ -2983,10 +3169,34 @@ def make_server(application, host="127.0.0.1", port=3000):
                         raise AppError("Invalid video length.")
                     if length <= 0 or length > MAX_VIDEO_SEGMENT:
                         raise AppError("Video segment is empty or over 32 MB.", 413)
+                    content_range = self.headers.get("Content-Range")
+                    if content_range and length > VIDEO_CHUNK_SIZE:
+                        raise AppError("Video chunk is over 2 MiB.", 413)
                     self.connection.settimeout(30)
                     raw = self.rfile.read(length)
                     if len(raw) != length:
                         raise AppError("Video upload was interrupted.")
+                    machine_id = query.get("machine", [None])[0]
+                    reset_value = query.get("resetVersion", [""])[0]
+                    reset_version = (
+                        int(reset_value)
+                        if reset_value.isascii()
+                        and reset_value.isdigit()
+                        and len(reset_value) <= 10
+                        else None
+                    )
+                    if content_range:
+                        return self.respond(
+                            200,
+                            application.save_video_chunk(
+                                inspection_id,
+                                recording_id,
+                                mime,
+                                raw,
+                                (machine_id, reset_version),
+                                content_range,
+                            ),
+                        )
                     return self.respond(
                         200,
                         application.save_video(
@@ -2994,12 +3204,8 @@ def make_server(application, host="127.0.0.1", port=3000):
                             recording_id,
                             mime,
                             raw,
-                            query.get("machine", [None])[0],
-                            (
-                                int(query.get("resetVersion", ["-1"])[0])
-                                if query.get("resetVersion", [""])[0].isdigit()
-                                else None
-                            ),
+                            machine_id,
+                            reset_version,
                         ),
                     )
                 if self.command == "GET" and not url.path.startswith("/api/"):
@@ -3029,6 +3235,7 @@ def make_server(application, host="127.0.0.1", port=3000):
                         "checklist-presentation.js",
                         "record-sync.js",
                         "fleet-profile.js",
+                        "inspection-guide.js",
                     ):
                         files["/" + script] = (script, "text/javascript; charset=utf-8")
                     for font in (

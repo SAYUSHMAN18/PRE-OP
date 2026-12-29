@@ -20,9 +20,11 @@ from app import (
     AppError,
     LocalTranscriber,
     SessionStore,
+    VIDEO_CHUNK_SIZE,
     VisionVerifier,
     make_server,
     runtime_root,
+    stage_hotwords,
     validate_audio,
     validate_image,
 )
@@ -119,6 +121,147 @@ class ApplicationTests(unittest.TestCase):
         self.assertFalse(any(item["id"] == "belly-pans" for item in cat["items"]))
         self.assertTrue(any(item["id"] == "belly-pans" for item in komatsu["items"]))
         self.assertTrue(any(item["id"] == "fire-wrapping" for item in komatsu["items"]))
+
+    def guide_session(self):
+        session = self.session()
+        machine = next(m for m in self.app.machines if m["id"] == session["machineId"])
+        stamp = "2026-10-07T08:00:00Z"
+        identity = {
+            "name": "Test Inspector",
+            "designation": "Operator",
+            "declaredAt": stamp,
+        }
+        session["guided"] = {
+            "version": machine["guidedPlan"]["version"],
+            "stageId": "safety-pre",
+            "identity": identity,
+            "checkpoints": {
+                "identity": {"status": "captured", "reason": "", "markedAt": stamp},
+            },
+        }
+        return session, stamp
+
+    def test_guided_routes_preserve_every_source_item_and_loader_vocabulary(self):
+        machines = self.app.dispatch("GET", "/api/config", {}, None)["machines"]
+        for machine in machines:
+            if machine["id"] not in ("cat-966m", "komatsu-wa500"):
+                self.assertNotIn("guidedPlan", machine)
+                continue
+            planned = [
+                item_id
+                for stage in machine["guidedPlan"]["stages"]
+                for item_id in stage["itemIds"]
+            ]
+            self.assertCountEqual(planned, [item["id"] for item in machine["items"]])
+            hints = stage_hotwords(
+                machine, {"wholeInspection": True, "guidedStageId": "cab"}
+            )
+            self.assertIn("Safety Belt", hints)
+            self.assertLessEqual(len(hints), 240)
+
+    def test_guided_checkpoints_resume_and_keep_deferral_out_of_coverage(self):
+        session, stamp = self.guide_session()
+        frame_id = str(uuid.uuid4())
+        session["walkthrough"] = {
+            "videoSnapshots": [
+                {
+                    "id": frame_id,
+                    "capturedAt": stamp,
+                    "elapsedSeconds": 0,
+                    "guidedStageId": "exterior",
+                    "image": image_uri(),
+                }
+            ]
+        }
+        session["guided"]["stageId"] = "cab"
+        session["guided"]["checkpoints"].update(
+            {
+                "safety-pre": {
+                    "status": "deferred",
+                    "reason": "Access blocked",
+                    "markedAt": stamp,
+                },
+                "exterior": {
+                    "status": "captured",
+                    "reason": "",
+                    "markedAt": stamp,
+                    "frameId": frame_id,
+                },
+            }
+        )
+        self.app.dispatch("POST", "/api/session", {}, session, actor="inspector-1")
+        reloaded = self.app.store.latest(session["machineId"])
+        self.assertEqual(reloaded["guided"], session["guided"])
+        report = self.app.dispatch("POST", "/api/report", {}, reloaded)
+        self.assertEqual(report["guided"]["identity"]["recordedBy"], "inspector-1")
+        safety = report["guided"]["stages"][1]
+        self.assertEqual(
+            (safety["status"], safety["reason"], safety["reviewed"]),
+            ("deferred", "Access blocked", 0),
+        )
+        self.assertFalse(report["certificationReady"])
+        session["guided"]["checkpoints"]["safety-pre"]["reason"] = "Changed history"
+        with self.assertRaisesRegex(AppError, "cannot be overwritten"):
+            self.app.dispatch("POST", "/api/session", {}, session, actor="inspector-1")
+
+    def test_guided_route_rejects_skipping_order_missing_reason_and_wrong_stage_photo(
+        self,
+    ):
+        session, stamp = self.guide_session()
+        session["guided"]["stageId"] = "exterior"
+        with self.assertRaisesRegex(AppError, "capture order"):
+            self.app.validate_session(session)
+        markers = session["guided"]["checkpoints"]
+        markers["safety-pre"] = {
+            "status": "deferred",
+            "reason": "  ",
+            "markedAt": stamp,
+        }
+        with self.assertRaisesRegex(AppError, "deferral reason"):
+            self.app.validate_session(session)
+        frame_id = str(uuid.uuid4())
+        markers["safety-pre"] = {
+            "status": "captured",
+            "reason": "",
+            "markedAt": stamp,
+            "frameId": frame_id,
+        }
+        session["walkthrough"] = {
+            "videoSnapshots": [
+                {
+                    "id": frame_id,
+                    "capturedAt": stamp,
+                    "elapsedSeconds": 0,
+                    "guidedStageId": "exterior",
+                    "image": image_uri(),
+                }
+            ]
+        }
+        with self.assertRaisesRegex(AppError, "usable snapshot"):
+            self.app.validate_session(session)
+
+    def test_all_inspection_speech_endpoints_reject_non_english(self):
+        for path in (
+            "/api/transcribe",
+            "/api/transcribe/live",
+            "/api/transcribe/video",
+        ):
+            with (
+                self.subTest(path=path),
+                self.assertRaisesRegex(AppError, "English only"),
+            ):
+                self.app.dispatch(
+                    "POST",
+                    path,
+                    {},
+                    {
+                        "machineId": "cat-966m",
+                        "itemId": "shift",
+                        "recordingId": str(uuid.uuid4()),
+                        "sequence": 1,
+                        "language": "auto",
+                    },
+                )
 
     def test_loaders_use_separate_continuous_inspection_profiles(self):
         cat = next(m for m in self.app.machines if m["id"] == "cat-966m")
@@ -919,6 +1062,40 @@ class HTTPTests(unittest.TestCase):
             )
         self.assertEqual(caught.exception.code, 400)
 
+    def test_video_chunks_resume_from_persisted_bytes_and_publish_atomically(self):
+        inspection_id, recording_id = str(uuid.uuid4()), str(uuid.uuid4())
+        endpoint = (
+            f"{self.url}/api/video?inspection={inspection_id}&recording={recording_id}"
+            "&machine=cat-966m&resetVersion=0"
+        )
+        size = VIDEO_CHUNK_SIZE
+        raw = b"\x1a\x45\xdf\xa3" + b"x" * (size - 4) + b"y" * size + b"tail"
+
+        def chunk(start, end):
+            request = Request(
+                endpoint,
+                data=raw[start : end + 1],
+                headers={
+                    "Content-Type": "video/webm",
+                    "Content-Range": f"bytes {start}-{end}/{len(raw)}",
+                },
+            )
+            with urlopen(request) as response:
+                return json.load(response)
+
+        self.assertEqual(chunk(0, size - 1), {"saved": False, "received": size})
+        with self.assertRaises(HTTPError) as caught:
+            urlopen(endpoint)
+        self.assertEqual(caught.exception.code, 404)
+        self.assertEqual(
+            chunk(size, 2 * size - 1), {"saved": False, "received": 2 * size}
+        )
+        self.assertEqual(chunk(0, size - 1), {"saved": False, "received": 2 * size})
+        self.assertTrue(chunk(2 * size, len(raw) - 1)["saved"])
+        self.assertTrue(chunk(0, size - 1)["saved"])
+        with urlopen(endpoint) as response:
+            self.assertEqual(response.read(), raw)
+
     def test_second_server_cannot_take_existing_port(self):
         with self.assertRaises(OSError):
             make_server(self.application, port=self.server.server_port)
@@ -946,6 +1123,7 @@ class HTTPTests(unittest.TestCase):
             "/pcm-worklet.js",
             "/walkthrough.css",
             "/fleet-profile.js",
+            "/inspection-guide.js",
         ]:
             with urlopen(self.url + endpoint) as response:
                 self.assertEqual(response.status, 200)

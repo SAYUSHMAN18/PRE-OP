@@ -25,7 +25,8 @@ function renderTimeline(machine, snapshots) {
     return '<h2>Camera evidence timeline</h2><p>No timestamped camera frames were saved.</p>';
   }
 
-  const frames = snapshots
+  const frames = [...snapshots]
+    .sort((left, right) => left.elapsedSeconds - right.elapsedSeconds)
     .map((frame) => {
       const target = machine.items.find((item) => item.id === frame.appliedItemId);
       const suggested = machine.items.find((item) => item.id === frame.suggestedItemId);
@@ -44,6 +45,8 @@ function renderTimeline(machine, snapshots) {
             )}</div>
             <p>${esc(frame.transcript || 'No transcript at capture time.')}</p>
             <p class="muted">${assignment}</p>
+            ${frame.timedForItemId ? '<p class="small muted">Recovered from saved video near the spoken fault</p>' : ''}
+            ${frame.applyError ? `<p class="notice">${esc(frame.applyError)}</p>` : ''}
             ${frame.analysis ? `<p><strong>AI component:</strong> ${esc([frame.analysis.componentPosition, frame.analysis.componentName].filter(Boolean).join(' · ') || 'Unidentified')}</p><p><strong>Visual observation:</strong> ${esc(frame.analysis.visualObservation || 'No clear visual observation.')}</p><p>${frame.analysis.possibleFault ? `<strong>Possible ${esc(frame.analysis.defectType || 'concern')}:</strong> ${esc(frame.analysis.possibleFault)}${frame.analysis.severitySuggestion && frame.analysis.severitySuggestion !== 'unknown' ? ` · suggested severity ${esc(frame.analysis.severitySuggestion)}` : ''}` : `Assessment: ${esc(frame.analysis.result)}${frame.analysis.limitations ? ` · ${esc(frame.analysis.limitations)}` : ''}`}</p>` : ''}
           </div>
         </article>`;
@@ -58,7 +61,45 @@ function renderTimeline(machine, snapshots) {
     <div class="video-report-timeline">${frames}</div>`;
 }
 
-function renderFaults(faults) {
+export function faultReplay(session, quote, photo) {
+  const videos = (session.walkthrough?.videos || []).filter((clip) => clip.uploaded);
+  const wordStart = quote?.words?.[0]?.start;
+  const source = videos.find((video) => video.id === quote?.audioSourceId);
+  const spokenAt =
+    Number.isFinite(wordStart) && (source || quote?.audioSourceType === 'microphone')
+      ? Date.parse(source?.capturedAt || quote.audioCapturedAt) + wordStart * 1000
+      : NaN;
+  for (const timestamp of [spokenAt, Date.parse(photo?.capturedAt)]) {
+    const video = videos.find((clip) => {
+      const start = Date.parse(clip.capturedAt);
+      return timestamp >= start && timestamp < start + clip.durationSeconds * 1000;
+    });
+    if (!video) continue;
+    const at = (timestamp - Date.parse(video.capturedAt)) / 1000;
+    const start = Math.max(0, Math.min(at - 1, video.durationSeconds - 5));
+    const end = Math.min(video.durationSeconds, start + 5);
+    return `${videoUrl(session.id, video.id)}#t=${start.toFixed(2)},${end.toFixed(2)}`;
+  }
+  return '';
+}
+
+function faultEvidence(session, fault) {
+  const entry = session.entries[fault.itemId] || {};
+  const quote = entry.mappedEvidence?.find((evidence) => evidence.disposition === 'sr');
+  const visual = entry.photoResults?.find((result) => result.possibleFault && result.frameId);
+  const photo = photosFor(entry).find((frame) => visual && frame.frameId === visual.frameId);
+  const clip = faultReplay(session, quote, photo);
+  const audio = session.walkthrough?.audioClips?.find(
+    (source) => source.id === quote?.audioSourceId,
+  );
+  return `
+    ${quote ? `<blockquote>${esc(quote.text)}</blockquote>` : ''}
+    ${photo ? `<figure><img class="fault-source-photo" src="${esc(photo.image)}" loading="lazy" alt="Evidence for ${esc(fault.title)}"><figcaption>${esc(visual.possibleFault)}</figcaption></figure>` : ''}
+    ${clip ? `<a class="button secondary" href="${esc(clip)}" target="_blank" rel="noopener">Play evidence clip</a>` : audio ? `<audio controls preload="none" aria-label="Source dictation for ${esc(fault.title)}" src="${esc(audio.audio)}"></audio>` : ''}
+    ${fault.reviewed ? `<p class="small">Reviewed by ${esc(entry.confirmedBy || 'operator')}${entry.confirmedAt ? ' · ' + esc(new Date(entry.confirmedAt).toLocaleString()) : ''}</p>` : ''}`;
+}
+
+function renderFaults(session, faults) {
   if (!faults.length) {
     return '<p>No faults currently reported in the observed fields. Uninspected fields remain unknown.</p>';
   }
@@ -73,10 +114,35 @@ function renderFaults(faults) {
           <div class="fault-heading"><h3>${esc(fault.title)}</h3><span class="severity-tag severity-${esc(fault.severity)}">${esc(fault.severity)}</span></div>
           <p>${esc(fault.observation)}</p>
           <p><strong>Location:</strong> ${esc(fault.location)}</p>
+          ${faultEvidence(session, fault)}
           <button class="text-button" data-item="${esc(fault.itemId)}">Review evidence →</button>
         </article>`,
     )
     .join('');
+}
+
+function renderGuide(guide) {
+  if (!guide) return '';
+  const identity = guide.identity;
+  return `<section class="report-item">
+    <h2>Guided capture</h2>
+    ${
+      identity
+        ? `<p><strong>${esc(identity.name)}</strong> · ${esc(identity.designation)} · ${esc(identity.assetId)}</p>
+    <p class="small muted">Operator declaration · ${esc(new Date(identity.declaredAt).toLocaleString())}${identity.recordedBy ? ` · Recorded by ${esc(identity.recordedBy)}` : ''}</p>`
+        : ''
+    }
+    <ol>${guide.stages
+      .map(
+        (
+          stage,
+        ) => `<li><strong>${esc(stage.title)}</strong> · ${esc(stage.status)} · ${stage.reviewed}/${stage.total} reviewed
+      ${stage.reason ? `<br><span class="small">Deferral reason · ${esc(stage.reason)}</span>` : ''}
+      ${stage.markedAt ? `<br><time class="small muted" datetime="${esc(stage.markedAt)}">${esc(new Date(stage.markedAt).toLocaleString())}</time>` : ''}
+    </li>`,
+      )
+      .join('')}</ol>
+  </section>`;
 }
 
 function renderReadout(items = []) {
@@ -274,6 +340,7 @@ export function renderInspectionReport(machine, session, report) {
     draft: Math.max(0, report.observed - report.reviewed),
     uninspected: Math.max(0, report.required - report.observed),
   };
+  const certificationReady = report.certificationReady ?? report.complete;
 
   return `
     <div class="report-header">
@@ -284,7 +351,7 @@ export function renderInspectionReport(machine, session, report) {
     </div>
     <div class="report-actions">
       <button id="backToInspection" class="button secondary">Continue inspection</button>
-      <button id="certifyReport" class="button primary" ${report.complete && !session.certifiedAt ? '' : 'disabled'}>${session.certifiedAt ? 'Certified & saved' : report.complete ? 'Certify & save' : 'Resolve drafts before certification'}</button>
+      <button id="certifyReport" class="button primary" ${certificationReady && !session.certifiedAt ? '' : 'disabled'}>${session.certifiedAt ? 'Certified & saved' : certificationReady ? 'Certify & save' : report.complete ? 'Finish guided capture before certification' : 'Resolve drafts before certification'}</button>
       <button id="exportReport" class="button secondary">${machine.captureMode === 'continuous' ? 'Export JSON record' : 'Export evidence'}</button>
       <button id="printReport" class="button secondary">Print / PDF</button>
       <button id="deleteInspectionReport" class="button secondary">Delete inspection &amp; start fresh</button>
@@ -320,6 +387,7 @@ export function renderInspectionReport(machine, session, report) {
     ${criticalNotice}
     <h2>Section coverage</h2>
     <div class="section-coverage">${renderSectionCoverage(report.sections)}</div>
+    ${renderGuide(report.guided)}
     <details class="score-explanation">
       <summary>How the fault score is calculated</summary>
       <p>${esc(report.scoreMeaning)}</p>
@@ -348,7 +416,7 @@ export function renderInspectionReport(machine, session, report) {
     <section id="reportFaultsPane" data-report-panel="faults" hidden>
     <h2>Fault list · ${report.faults.length}</h2>
     ${criticalNotice}
-    ${renderFaults(report.faults)}
+    ${renderFaults(session, report.faults)}
     </section>
     <section id="reportEvidencePane" data-report-panel="evidence" hidden>
     ${bikeSummary}

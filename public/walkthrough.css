@@ -629,3 +629,19 @@ body[data-machine-theme='komatsu'] .model-pipeline span[data-state='active'] {
     grid-template-columns: 1fr;
   }
 }
+.inspection-guide {
+  margin-block: 1rem;
+}
+
+.inspection-guide [hidden],
+.inspection-guide[hidden] {
+  display: none;
+}
+
+.inspection-guide form {
+  margin-block: 0.75rem;
+}
+
+.inspection-guide input {
+  margin-block: 0.25rem 0.5rem;
+}

@@ -93,16 +93,20 @@ function uuid() {
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
-const blankSession = (id) => ({
-  id: uuid(),
-  machineId: id,
-  resetVersion: config.resetVersions?.[id] || 0,
-  startedAt: new Date().toISOString(),
-  activeIndex: 0,
-  entries: {},
-  checklistVersion: config.checklistVersion,
-  autoRead: false,
-});
+function blankSession(id) {
+  const plan = config.machines.find((machine) => machine.id === id)?.guidedPlan;
+  return {
+    id: uuid(),
+    machineId: id,
+    resetVersion: config.resetVersions?.[id] || 0,
+    startedAt: new Date().toISOString(),
+    activeIndex: 0,
+    entries: {},
+    checklistVersion: config.checklistVersion,
+    autoRead: false,
+    ...(plan ? { guided: { version: plan.version, stageId: 'identity', checkpoints: {} } } : {}),
+  };
+}
 function applyMachineIdentity() {
   const profile = machineProfile(machine),
     fleet = Boolean(FLEET_PROFILES[machine.id]);
@@ -331,6 +335,7 @@ function persist() {
   if (!session || resetting) return Promise.resolve();
   const epoch = ++saveEpoch;
   const snapshot = structuredClone(session);
+  $('saveStatus').textContent = 'Saving draft…';
   localQueue = localQueue
     .catch(() => {})
     .then(async () => {
@@ -1353,7 +1358,7 @@ async function showReport() {
       };
     }
     $('certifyReport').onclick = async () => {
-      if (!result.complete || session.certifiedAt) return;
+      if (!(result.certificationReady ?? result.complete) || session.certifiedAt) return;
       session.certifiedAt = new Date().toISOString();
       session.certifiedBy = 'operator';
       await persist();
@@ -1412,6 +1417,7 @@ function initializeWalkthrough() {
     api,
     report: showReport,
     save: scheduleSave,
+    checkpoint: persist,
     error: showError,
     isLocked: locked,
     photoBusy: () => photoBusy,
@@ -1964,7 +1970,10 @@ async function initialize() {
       await persist();
     };
     window.addEventListener('online', () => {
-      if (session) persist();
+      if (session) {
+        persist();
+        walk?.retryPendingVideos();
+      }
       $('connection').textContent = 'FIELD ASSISTANT';
     });
     window.addEventListener('offline', () => {

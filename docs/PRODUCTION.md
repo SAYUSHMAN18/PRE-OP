@@ -30,6 +30,10 @@ For the single-site Windows pilot, install the per-user runtime once with `insta
 
 ## Records and audit
 
+Version 1.3.0 adds seven-stage guided capture for the CAT and Komatsu loader pilots, English-only dictation, and timestamped fault evidence. Review the proposed stage order with the site procedure owner before rolling it out. The operator identity is a declaration tied to the selected asset and saving account. Keep badges and faces out of walkaround footage; if vision is configured, selected frames and nearby inspection statements go to Gemini.
+
+Video segments larger than 2 MiB upload in bounded chunks. The phone retains the original recording until the server acknowledges the complete file. Reconnecting or reloading resumes from the last acknowledged bytes. The proxy must forward the `Content-Range` request header.
+
 Inspection records, video, speech models, and private configuration live under `%LOCALAPPDATA%\PreopInspector`. SQLite uses WAL, full synchronous writes, a busy timeout, and atomic video replacement. Every accepted inspection save and machine reset appends a hash-linked audit event with the authenticated actor. Reset removes the current inspection payload and video as requested by the operator, while preserving tombstones, legacy payload hashes, and the audit chain.
 
 The chain detects modification or deletion after the fact; it does not prevent an administrator with host access from replacing the whole database and backups. Copy verified backups to separate access-controlled storage for stronger evidence retention.

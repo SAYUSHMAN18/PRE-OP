@@ -25,11 +25,11 @@ Release 1.2.0 adds separate source-backed inspection experiences for the two con
 ## Operator flow
 
 1. Scan the machine QR, which opens the exact machine URL.
-2. Review the seven machine-specific coverage zones. They are guidance, not forced steps.
-3. Start one continuous recording. Video, microphone audio, live dictation, and automatic still capture remain active until the operator stops.
-4. Speak the side, component, observed condition, location, and any number or uncertainty. Add snapshots whenever a view matters; there is no four-photo cap.
-5. Run AI review. Speech statements and independent visual findings map only to the selected machine's 67 source-form fields.
-6. Open the collapsed exact form to inspect mapped OK, SR, draft, and unknown rows. Confirm reviewed results, then view summary, faults, score, and audit evidence.
+2. Confirm the displayed asset and enter your name and designation. The report records them as your declaration and links it to the session and saving account.
+3. Start one continuous recording. Move through Safety-Pre, exterior, cab, fluids and lubrication, and functional checks under the site's approved procedure. Advance using a clear snapshot or enter a deferral reason. Stage changes leave the camera running.
+4. Speak the side, component, observed condition, location, and any number or uncertainty in English. Automatic stills supplement any snapshots you take. Live checklist hints are drafts.
+5. Stop and review the evidence. Speech and independently identified visual findings map to the selected machine's source form. A fault with timed speech can pull a still from saved video when no clear nearby snapshot exists.
+6. Reopen the same draft on the same phone for post-operation closeout. Review OK, SR, draft and unknown rows before certification. Deferrals remain visible in the report and do not add reviewed coverage.
 
 ## Accuracy boundaries
 
